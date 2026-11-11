@@ -9,8 +9,23 @@ per-clip feature vectors. Every phase can run on it, so nothing waits on data.
 
 ## Option 2: CMU-MOSEI (free download, no application)
 
-Its precomputed per-clip features (facial, audio and text) are public.
-Phase 1 adds a script that exports them to `data/mosei_features.parquet`.
+Its precomputed features are public. The official CMU server is often offline; an unofficial
+Hugging Face mirror (`reeha-parkar/cmu-mosei-comp-seq`, CC BY-SA 4.0) has the same `.csd` files.
+Two are needed (about 1.7 GB):
+
+| file                              | size     | what                                   |
+|-----------------------------------|----------|----------------------------------------|
+| `CMU_MOSEI_Labels.csd`            | 23 MB    | sentiment score per labelled clip      |
+| `CMU_MOSEI_VisualFacet42.csd`     | 1.66 GB  | facial expression features per frame   |
+
+Put them in `data/mosei/`, then export one row per clip (averaging the frames inside each clip,
+splitting 70/10/20 by video so no video is in both train and test):
+
+```bash
+python -m experiments.export_mosei --labels data/mosei/CMU_MOSEI_Labels.csd --features data/mosei/CMU_MOSEI_VisualFacet42.csd --out data/mosei_features.parquet
+```
+
+Sentiment (-3 to 3) becomes 3 classes: 0 negative (< 0), 1 neutral (= 0), 2 positive (> 0).
 
 ## Format any features table must follow
 

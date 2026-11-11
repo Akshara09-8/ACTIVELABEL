@@ -14,7 +14,7 @@ def make_synthetic_pool(
     n: int = 2000,
     n_features: int = 32,
     weights: tuple[float, ...] = DEFAULT_WEIGHTS,
-    separation: float = 1.5,
+    separation: float = 0.4,  # full-data macro-F1 about 0.6, so strategies have room to differ
     seed: int = 0,
 ) -> Pool:
     """Gaussian clusters with overlapping classes; half the features are pure noise."""
