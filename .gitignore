@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Data: never commit clips, labels or features
+data/*
+!data/README.md
+*.avi
+*.mp4
+*.parquet
+
+# Experiment outputs
+experiments/results/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Node (web/ later)
+node_modules/
+dist/
