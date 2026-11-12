@@ -2,7 +2,7 @@
 
 Usage:
     python -m experiments.run_al                                  # synthetic pool
-    python -m experiments.run_al data/mosei_features.parquet
+    python -m experiments.run_al data/mosei_facial_text_features.parquet
     python -m experiments.run_al --seeds 2 --strategies random margin   # quick run
 
 Writes to experiments/results/:

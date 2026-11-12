@@ -2,7 +2,7 @@
 
 Usage:
     python -m experiments.baseline                          # synthetic pool
-    python -m experiments.baseline data/mosei_features.parquet
+    python -m experiments.baseline data/mosei_facial_text_features.parquet
 
 Writes experiments/results/baseline_<name>.json.
 """

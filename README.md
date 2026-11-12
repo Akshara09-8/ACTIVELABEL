@@ -18,58 +18,67 @@ and the real experiment uses CMU-MOSEI's public precomputed features (see `data/
 
 ## Results so far
 
-Phase 1 ceiling: logistic regression trained on all training labels, scored on the held-out test set.
+### Headline: which 5% should the expert label?
 
-| data                                   | clips (train / test) | macro-F1 | accuracy | majority-class macro-F1 |
-|----------------------------------------|----------------------|----------|----------|-------------------------|
-| Synthetic pool (4 classes)             | 1,600 / 400          | 0.654    | 0.730    | 0.152                   |
-| CMU-MOSEI, facial features (3 classes) | 18,602 / 4,649       | 0.422    | 0.440    | 0.222                   |
+**With facial + text features, label the clips the model is least sure about.** At a 5% budget
+(928 of 18,556 clips), uncertainty sampling (least confidence) reaches macro-F1 0.504; random
+picking needs 10% of the pool (1,856 labels) to reach 0.505. Uncertainty sampling halves the
+labelling for the same quality, and beats random in all 5 seeds. Diversity sampling (k-means,
+core-set) does not help: it is slightly worse than random.
 
-On MOSEI the features beat the majority guess on macro-F1 (the main metric). Accuracy is below
-the majority guess's 0.500 because balanced class weights trade majority-class hits for
-recall on the rarer negative and neutral clips. Facial features alone are a weak signal for
-spoken sentiment.
+**The answer depends on how informative the features are.** With facial features alone, no
+strategy beats random. Text features carry most of the sentiment signal; once the model is
+good enough for its uncertainty to mean something, uncertainty sampling pays off.
 
-MOSEI export: 23,251 clips (8 skipped: no frames), 35 features, 83.5 s, 0.36 s per 100 clips.
+![Learning curves on CMU-MOSEI, facial + text](docs/figures/learning_curve_mosei_facial_text.png)
 
-### Phase 2: which 5% should the expert label?
+Macro-F1 at 5% of the pool, mean of 5 seeds; difference vs random is paired by seed, with the
+number of seeds (of 5) where the strategy beat random:
 
-**Finding.** On CMU-MOSEI facial features, no strategy reliably beats random picking. At a 5%
-budget (930 of 18,602 clips), random reaches macro-F1 0.381, already 90% of the 0.422 you get
-from labelling everything. Uncertainty sampling (least confidence) adds +0.004 on average and wins
-in only 2 of 5 seeds; k-means diversity is worse by 0.010. On the cleaner synthetic data the
-picture changes: core-set diversity beats random by +0.055 at 5% in all 5 seeds.
+| strategy                      | facial + text  | vs random        | text only | vs random        | facial only | vs random     | synthetic | vs random        |
+|-------------------------------|----------------|------------------|-----------|------------------|-------------|---------------|-----------|------------------|
+| Random                        | 0.471          | —                | 0.468     | —                | 0.380       | —             | 0.518     | —                |
+| Uncertainty: least confidence | 0.504          | **+0.033 (5/5)** | 0.502     | **+0.034 (5/5)** | 0.375       | −0.006 (2/5)  | 0.508     | −0.010 (3/5)     |
+| Uncertainty: margin           | 0.495          | +0.023 (5/5)     | 0.491     | +0.024 (5/5)     | 0.372       | −0.008 (2/5)  | 0.527     | +0.010 (3/5)     |
+| Uncertainty: entropy          | 0.511          | +0.040 (5/5)     | 0.506     | +0.038 (5/5)     | 0.374       | −0.006 (2/5)  | 0.515     | −0.002 (3/5)     |
+| Diversity: k-means            | 0.465          | −0.007 (1/5)     | 0.466     | −0.002 (1/5)     | 0.364       | −0.016 (1/5)  | 0.504     | −0.013 (2/5)     |
+| Diversity: core-set           | 0.465          | −0.006 (2/5)     | 0.465     | −0.003 (2/5)     | 0.369       | −0.011 (1/5)  | **0.573** | **+0.055 (5/5)** |
+| *All labels (ceiling)*        | *0.572*        |                  | *0.558*   |                  | *0.406*     |               | *0.654*   |                  |
 
-So the answer depends on the features. When classes form clear clusters (synthetic), covering the
-feature space pays off. When the features only weakly separate the classes (facial expression vs
-spoken sentiment), the model's uncertainty is mostly noise and random is hard to beat.
+Least confidence and k-means were fixed as the headline variants before any run; the others are
+shown for completeness, not picked after seeing results. Uncertainty sampling also lifts
+accuracy at 5% on facial + text (0.557 vs 0.505 for random). On the synthetic data, where
+classes form clean clusters, core-set diversity is the only clear winner.
 
-![Learning curves on CMU-MOSEI](docs/figures/learning_curve_mosei.png)
+All plots (every variant): [facial + text](docs/figures/learning_curve_mosei_facial_text_all.png),
+[text](docs/figures/learning_curve_mosei_text_all.png),
+[facial](docs/figures/learning_curve_mosei_facial_all.png),
+[synthetic](docs/figures/learning_curve_synthetic_all.png).
 
-Macro-F1 at 5% of the pool, mean of 5 seeds (difference vs random is paired by seed):
+### Ceilings (Phase 1)
 
-| strategy                      | CMU-MOSEI (930 labels) | vs random      | synthetic (80 labels) | vs random       |
-|-------------------------------|------------------------|----------------|-----------------------|-----------------|
-| Random                        | 0.381                  | —              | 0.518                 | —               |
-| Uncertainty: least confidence | 0.385                  | +0.004 (2/5)   | 0.508                 | −0.010 (3/5)    |
-| Uncertainty: margin           | 0.388                  | +0.007 (3/5)   | 0.527                 | +0.010 (3/5)    |
-| Uncertainty: entropy          | 0.380                  | −0.001 (2/5)   | 0.515                 | −0.002 (3/5)    |
-| Diversity: k-means            | 0.371                  | −0.010 (2/5)   | 0.504                 | −0.013 (2/5)    |
-| Diversity: core-set           | 0.370                  | −0.011 (1/5)   | **0.573**             | **+0.055 (5/5)**|
+Logistic regression trained on every labelled clip in the pool, scored on the held-out test set
+(3 classes for MOSEI: negative / neutral / positive).
 
-(n/5 = seeds where the strategy beat random.) Least confidence and k-means were picked as the
-headline variants before running; margin and core-set are shown for completeness, not chosen
-after the fact. Uncertainty does lift MOSEI *accuracy* (0.416 vs 0.405 at 5%) by finding more
-positive clips, but that comes at the cost of neutral recall, so macro-F1 barely moves.
+| data                     | features | clips (pool / test) | macro-F1 | accuracy | majority-class macro-F1 |
+|--------------------------|----------|---------------------|----------|----------|-------------------------|
+| Synthetic (4 classes)    | 32       | 1,600 / 400         | 0.654    | 0.730    | 0.152                   |
+| MOSEI facial (FACET 4.2) | 35       | 18,556 / 4,527      | 0.406    | 0.423    | 0.222                   |
+| MOSEI text (GloVe)       | 300      | 18,691 / 4,568      | 0.558    | 0.583    | 0.222                   |
+| MOSEI facial + text      | 335      | 18,556 / 4,527      | 0.572    | 0.594    | 0.222                   |
 
-Full plots: [`docs/figures/learning_curve_mosei_all.png`](docs/figures/learning_curve_mosei_all.png),
-[`docs/figures/learning_curve_synthetic_all.png`](docs/figures/learning_curve_synthetic_all.png).
-Sweep time: 2.4 min for MOSEI (6 strategies × 5 seeds × 10 budgets), 0.5 min for synthetic.
+Export: 23,259 labelled clips; 176 have no usable facial frames and are left out of the facial
+tables. Export takes 0.2–0.3 s per 100 clips. Sweep time on a laptop: 2.3 min (facial),
+12.8 min (text), 15.3 min (facial + text), 0.5 min (synthetic).
 
-Reproduce: `python -m experiments.run_al data/mosei_features.parquet`
+Reproduce everything (after downloading the three `.csd` files, see `data/README.md`):
 
-**Limits.** Facial features only (35 dims), one linear model, 5 seeds. Text features would likely
-raise the ceiling and could change the ranking; that is the obvious next experiment.
+```bash
+bash experiments/run_mosei_all.sh
+```
+
+**Limits.** One linear model, 5 seeds, budgets up to 10%. Splits are by video but are not the
+official CMU-MOSEI folds. Word vectors are averaged per clip, which ignores word order.
 
 ## Setup (Windows, PowerShell)
 

@@ -4,7 +4,7 @@ Usage:
     python -m experiments.export_mosei \
         --labels data/mosei/CMU_MOSEI_Labels.csd \
         --features data/mosei/CMU_MOSEI_VisualFacet42.csd [more .csd files] \
-        --out data/mosei_features.parquet
+        --out data/mosei_facial_text_features.parquet
 """
 
 from __future__ import annotations
