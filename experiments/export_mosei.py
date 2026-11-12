@@ -3,7 +3,7 @@
 Usage:
     python -m experiments.export_mosei \
         --labels data/mosei/CMU_MOSEI_Labels.csd \
-        --features data/mosei/CMU_MOSEI_VisualFacet42.csd \
+        --features data/mosei/CMU_MOSEI_VisualFacet42.csd [more .csd files] \
         --out data/mosei_features.parquet
 """
 
@@ -20,7 +20,7 @@ from al_core.data.mosei import build_table
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--labels", required=True, type=Path)
-    p.add_argument("--features", required=True, type=Path)
+    p.add_argument("--features", required=True, type=Path, nargs="+", help="one or more .csd files")
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--seed", type=int, default=0)
     args = p.parse_args(argv)

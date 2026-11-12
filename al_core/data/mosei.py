@@ -55,12 +55,17 @@ def segment_mean(
 ) -> np.ndarray | None:
     """Mean of the frames overlapping [start, end); inf/NaN values are ignored.
 
-    Returns None when no frame overlaps or every value is missing.
+    All-zero frames are dropped too: the word-vector file uses them for silences and
+    unknown words, and they would pull every clip's average towards zero.
+    Returns None when no usable frame overlaps or a feature is missing in every frame.
     """
     mask = (intervals[:, 0] < end) & (intervals[:, 1] > start)
     if not mask.any():
         return None
     x = features[mask].astype(np.float64)
+    x = x[np.any(x != 0, axis=1)]
+    if len(x) == 0:
+        return None
     x[~np.isfinite(x)] = np.nan
     if np.isnan(x).all(axis=0).any():
         return None
@@ -81,31 +86,56 @@ def assign_video_splits(video_ids: list[str], seed: int = 0) -> dict[str, str]:
     return out
 
 
-def build_table(labels_csd: str | Path, feature_csd: str | Path, seed: int = 0) -> pd.DataFrame:
-    """One row per labelled clip: clip_id, video_id, sentiment, label, split, f_0..f_{d-1}.
-
-    Clips with no usable feature frames are logged and skipped.
-    """
-    labels = {vid: (iv, ft) for vid, iv, ft in iter_csd(labels_csd)}
-    rows, feats = [], []
-    skipped = {"no_video": 0, "no_frames": 0}
+def _clip_vectors(
+    labels: dict[str, tuple[np.ndarray, np.ndarray]], feature_csd: str | Path
+) -> dict[str, np.ndarray]:
+    """Clip id -> mean feature vector, for every labelled clip that has usable frames."""
+    out = {}
     for vid, f_iv, f_x in iter_csd(feature_csd):
         if vid not in labels:
             continue
-        l_iv, l_x = labels.pop(vid)
-        for i, ((start, end), lab) in enumerate(zip(l_iv, l_x, strict=True)):
+        for i, (start, end) in enumerate(labels[vid][0]):
             vec = segment_mean(f_iv, f_x, float(start), float(end))
-            if vec is None:
-                skipped["no_frames"] += 1
+            if vec is not None:
+                out[f"{vid}[{i}]"] = vec
+    return out
+
+
+def build_table(
+    labels_csd: str | Path, feature_csds: str | Path | list, seed: int = 0
+) -> pd.DataFrame:
+    """One row per labelled clip: clip_id, video_id, sentiment, label, split, f_0..f_{d-1}.
+
+    With several feature files (for example facial + text), their per-clip vectors are placed
+    side by side in that order. A clip is kept only if every file has usable frames for it;
+    the rest are logged and skipped.
+    """
+    if isinstance(feature_csds, (str, Path)):
+        feature_csds = [feature_csds]
+    labels = {vid: (iv, ft) for vid, iv, ft in iter_csd(labels_csd)}
+    per_file = [_clip_vectors(labels, path) for path in feature_csds]
+
+    rows, feats = [], []
+    n_total = 0
+    for vid, (_, l_x) in labels.items():
+        for i, lab in enumerate(l_x):
+            n_total += 1
+            cid = f"{vid}[{i}]"
+            parts = [vectors.get(cid) for vectors in per_file]
+            if any(v is None for v in parts):
                 continue
             score = float(lab[0])
-            rows.append((f"{vid}[{i}]", vid, score, bin_sentiment(score)))
-            feats.append(vec)
-    skipped["no_video"] = sum(len(iv) for iv, _ in labels.values())
-    if skipped["no_video"] or skipped["no_frames"]:
-        log.warning("skipped clips: %s", skipped)
+            rows.append((cid, vid, score, bin_sentiment(score)))
+            feats.append(np.concatenate(parts))
     if not rows:
         raise ValueError("no clips matched between the labels and feature files")
+    skipped = {
+        Path(path).stem: n_total - len(v) for path, v in zip(feature_csds, per_file, strict=True)
+    }
+    if n_total > len(rows):
+        log.warning(
+            "skipped clips: %d of %d (missing per file: %s)", n_total - len(rows), n_total, skipped
+        )
     X = np.vstack(feats)
     df = pd.DataFrame(rows, columns=["clip_id", "video_id", "sentiment", "label"])
     splits = assign_video_splits(df["video_id"].tolist(), seed)

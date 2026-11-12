@@ -104,3 +104,41 @@ def test_rejects_non_csd_file(tmp_path, fake_mosei):
         f.create_group("b")
     with pytest.raises(ValueError, match="computational-sequence"):
         build_table(bad, fake_mosei[1])
+
+
+# --- text features: several files side by side ------------------------------------------
+@pytest.fixture
+def fake_words(tmp_path):
+    # word vectors (2 dims); vidA's second segment (2-4 s) only has a silence (all zeros)
+    words = {
+        "vidA": ([[0, 1], [1, 2], [2, 4]], [[1, 0], [3, 2], [0, 0]]),
+        "vidB": ([[0, 2]], [[5, 5]]),
+    }
+    p = tmp_path / "words.csd"
+    write_csd(p, "glove_vectors", words)
+    return p
+
+
+def test_combines_feature_files_side_by_side(fake_mosei, fake_words):
+    labels, facet = fake_mosei
+    df = build_table(labels, [facet, fake_words])
+    # vidA[1] has only a silence in the words file, so it is dropped; vidB[0] keeps both
+    assert df["clip_id"].tolist() == ["vidA[0]", "vidB[0]"]
+    fcols = [c for c in df.columns if c.startswith("f_")]
+    assert len(fcols) == 3 + 2
+    assert df.loc[0, fcols].tolist() == [2.0, 2.0, 2.0, 2.0, 1.0]  # facet mean, then word mean
+
+
+def test_all_zero_frames_are_ignored():
+    iv = np.array([[0, 1], [1, 2], [2, 3]], dtype=float)
+    x = np.array([[0.0, 0.0], [4.0, 2.0], [0.0, 0.0]])
+    assert segment_mean(iv, x, 0, 3).tolist() == [4.0, 2.0]
+    assert segment_mean(iv, x, 2, 3) is None
+
+
+def test_export_cli_accepts_several_feature_files(fake_mosei, fake_words, tmp_path):
+    out = tmp_path / "both.csv"
+    args = ["--labels", str(fake_mosei[0]), "--features", str(fake_mosei[1]), str(fake_words)]
+    assert export_main([*args, "--out", str(out)]) == 0
+    pool, _ = load_features(out)
+    assert pool.X.shape == (2, 5)
