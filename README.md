@@ -13,7 +13,7 @@ and the real experiment uses CMU-MOSEI's public precomputed features (see `data/
 |----------------|------------------------------------------------|-------|
 | `al_core/`     | shared package: data loading, strategies, loop | 0–2   |
 | `experiments/` | scripts that run the simulation and make plots | 1–2   |
-| `api/`         | FastAPI backend                                | 4     |
+| `api/`         | FastAPI backend + database (see `api/README.md`) | 3     |
 | `web/`         | React frontend                                 | 5     |
 
 ## Results so far
@@ -80,6 +80,14 @@ bash experiments/run_mosei_all.sh
 **Limits.** One linear model, 5 seeds, budgets up to 10%. Splits are by video but are not the
 official CMU-MOSEI folds. Word vectors are averaged per clip, which ignores word order.
 
+### Backend (Phase 3)
+
+The loop runs over HTTP: `POST /projects/{id}/rounds` retrains and queues the next batch,
+`GET …/queue` hands clips to annotators, `POST …/labels` records answers, `GET …/metrics`
+returns the learning curve. Tested end to end with curl on a 3,000-clip MOSEI pool: a round
+(retrain + requery) takes 0.2–0.3 s; retraining on 1,000 labelled 335-dim vectors takes about
+1 s in the test suite. SQLite locally; Postgres via `DATABASE_URL`. Details: `api/README.md`.
+
 ## Setup (Windows, PowerShell)
 
 ```powershell
@@ -89,4 +97,5 @@ pip install -e ".[dev]"
 pre-commit install
 pytest
 python -m experiments.check_data
+uvicorn api.main:app --port 8000   # backend, docs at /docs
 ```
