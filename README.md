@@ -13,7 +13,7 @@ and the real experiment uses CMU-MOSEI's public precomputed features (see `data/
 |----------------|------------------------------------------------|-------|
 | `al_core/`     | shared package: data loading, strategies, loop | 0–2   |
 | `experiments/` | scripts that run the simulation and make plots | 1–2   |
-| `api/`         | FastAPI backend + database (see `api/README.md`) | 3     |
+| `api/`         | FastAPI backend, database, sign-in, clip storage (see `api/README.md`) | 3–4 |
 | `web/`         | React frontend                                 | 5     |
 
 ## Results so far
@@ -79,6 +79,14 @@ bash experiments/run_mosei_all.sh
 
 **Limits.** One linear model, 5 seeds, budgets up to 10%. Splits are by video but are not the
 official CMU-MOSEI folds. Word vectors are averaged per clip, which ignores word order.
+
+### Sign-in, roles and clips (Phase 4)
+
+The API verifies Supabase sign-in tokens and checks roles on every call: admins run projects,
+annotators label in their projects, guests only view results, and other projects are invisible
+(404). On Postgres, row-level security enforces the same rule inside the database. Clips are
+served through links that expire after 10 minutes (local folder or Cloudflare R2). Checked live:
+a second account signs in as a guest, is invited as annotator, takes a clip and labels it.
 
 ### Backend (Phase 3)
 

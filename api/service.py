@@ -16,9 +16,9 @@ from sqlalchemy.orm import Session
 from al_core.data import Pool, load_features
 from al_core.model import evaluate, make_model
 from al_core.strategies import STRATEGIES, Context
-from api.models import Clip, Label, Metric, Project, QueueItem, Round, User, now
+from api.models import Clip, Label, Metric, Project, ProjectMember, QueueItem, Round, User, now
 
-__all__ = ["func", "QueueItem", "Round"]
+__all__ = ["func", "QueueItem", "Round", "Clip"]
 
 SEED_EMAIL = "seed-set@activelabel.local"
 
@@ -31,8 +31,15 @@ class Invalid(ValueError):
     pass
 
 
-# --- users ------------------------------------------------------------------------------------
-def get_or_create_user(s: Session, email: str, role: str = "annotator") -> User:
+class Forbidden(PermissionError):
+    pass
+
+
+ROLES = ("admin", "annotator", "guest")
+
+
+# --- users, roles, membership -------------------------------------------------------------------
+def get_or_create_user(s: Session, email: str, role: str = "guest") -> User:
     email = email.strip().lower()
     user = s.scalar(select(User).where(User.email == email))
     if user is None:
@@ -42,11 +49,81 @@ def get_or_create_user(s: Session, email: str, role: str = "annotator") -> User:
     return user
 
 
-def get_project(s: Session, project_id: int) -> Project:
+def sign_in(s: Session, sub: str, email: str, admin_emails: set[str] = frozenset()) -> User:
+    """Map a verified token to a user row: by sign-in id, else by email (an admin may have
+    invited them before they signed in), else a new guest. ADMIN_EMAILS become admin."""
+    user = s.scalar(select(User).where(User.auth_id == sub))
+    if user is None:
+        user = get_or_create_user(s, email)
+        if user.auth_id is None:
+            user.auth_id = sub
+        elif user.auth_id != sub:
+            raise Forbidden("this email is linked to a different sign-in")
+    if email in admin_emails and user.role != "admin":
+        user.role = "admin"
+    s.flush()
+    return user
+
+
+def require_role(user: User, *roles: str) -> None:
+    if user.role not in roles:
+        raise Forbidden(f"{user.role}s cannot do this; it needs: {' or '.join(roles)}")
+
+
+def can_access(s: Session, user: User, project_id: int) -> bool:
+    if user.role == "admin":
+        return True
+    return (
+        s.scalar(
+            select(ProjectMember.id).where(
+                ProjectMember.project_id == project_id, ProjectMember.user_id == user.id
+            )
+        )
+        is not None
+    )
+
+
+def get_project(s: Session, project_id: int, user: User | None = None) -> Project:
+    """The project, if it exists and (when a user is given) they may see it. A project they
+    may not see looks the same as one that does not exist."""
     project = s.get(Project, project_id)
-    if project is None:
+    if project is None or (user is not None and not can_access(s, user, project_id)):
         raise NotFound(f"project {project_id} not found")
     return project
+
+
+def visible_projects(s: Session, user: User) -> list[Project]:
+    q = select(Project).order_by(Project.id)
+    if user.role != "admin":
+        q = q.join(ProjectMember, ProjectMember.project_id == Project.id).where(
+            ProjectMember.user_id == user.id
+        )
+    return list(s.scalars(q))
+
+
+def add_member(s: Session, project_id: int, email: str, role: str | None = None) -> User:
+    """Give someone access to a project (they may not have signed in yet)."""
+    get_project(s, project_id)
+    user = get_or_create_user(s, email)
+    if role is not None:
+        set_role(s, user, role)
+    exists = s.scalar(
+        select(ProjectMember.id).where(
+            ProjectMember.project_id == project_id, ProjectMember.user_id == user.id
+        )
+    )
+    if exists is None:
+        s.add(ProjectMember(project_id=project_id, user_id=user.id))
+    s.flush()
+    return user
+
+
+def set_role(s: Session, user: User, role: str) -> User:
+    if role not in ROLES:
+        raise Invalid(f"role must be one of: {', '.join(ROLES)}")
+    user.role = role
+    s.flush()
+    return user
 
 
 # --- import -----------------------------------------------------------------------------------
@@ -62,6 +139,7 @@ def import_pool(
     budget_pct: float = 5.0,
     seed_frac: float = 0.01,
     seed: int = 0,
+    creator: User | None = None,
 ) -> Project:
     """Create a project from pool and test clips.
 
@@ -83,6 +161,8 @@ def import_pool(
     )
     s.add(project)
     s.flush()
+    if creator is not None:
+        s.add(ProjectMember(project_id=project.id, user_id=creator.id))
 
     def rows(p: Pool, split: str, gold: bool):
         for cid, x, y in zip(p.clip_ids, p.X.astype(np.float32), p.y, strict=True):
@@ -384,3 +464,30 @@ def timed_round(s: Session, project_id: int) -> tuple[Round, Metric, float]:
     t0 = time.perf_counter()
     rnd, metric = run_round(s, project_id)
     return rnd, metric, time.perf_counter() - t0
+
+
+# --- clip media ---------------------------------------------------------------------------------
+def media(s: Session, storage, project_id: int, clip_id: int) -> dict:
+    """A short-lived URL for a clip, or a placeholder when there is nothing to play."""
+    clip = s.get(Clip, clip_id)
+    if clip is None or clip.project_id != project_id:
+        raise NotFound(f"clip {clip_id} not found in project {project_id}")
+    base = {"clip_id": clip.id, "clip_key": clip.clip_key}
+    if not clip.storage_key:
+        return {
+            **base,
+            "url": None,
+            "expires_at": None,
+            "placeholder": True,
+            "reason": "no media uploaded for this clip",
+        }
+    if not storage.exists(clip.storage_key):
+        return {
+            **base,
+            "url": None,
+            "expires_at": None,
+            "placeholder": True,
+            "reason": "media file is missing from storage",
+        }
+    url, exp = storage.signed_url(clip.storage_key)
+    return {**base, "url": url, "expires_at": exp, "placeholder": False, "reason": None}

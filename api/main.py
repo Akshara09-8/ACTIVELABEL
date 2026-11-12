@@ -1,26 +1,30 @@
 """HTTP API. Run locally with:  uvicorn api.main:app --reload
 
-Phase 3 identifies the caller by the X-User-Email header; Phase 4 replaces it with sign-in.
-Interactive docs: http://127.0.0.1:8000/docs
+Every call (except /health and /media) needs `Authorization: Bearer <access token>` from the auth
+provider. Roles: admin (everything), annotator (label clips in their projects), guest (view
+results of their projects). Interactive docs: http://127.0.0.1:8000/docs
 """
 
 from collections.abc import Iterator
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import event, func, select, text
 from sqlalchemy.orm import Session
 
 from al_core.strategies import STRATEGIES
 from api import service
+from api.auth import AuthError, AuthSettings, Verifier
 from api.db import make_engine, make_sessionmaker, upgrade
-from api.models import Clip, Project, User
+from api.models import Clip, Project, QueueItem, Round, User
+from api.storage import LocalStorage, Storage, make_storage
 
 
-# --- request / response shapes -----------------------------------------------------------------
+# --- request / response shapes -------------------------------------------------------------------
 class ProjectIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     features_path: str = Field(description="Server-side path to a features table (CSV/parquet)")
@@ -44,6 +48,21 @@ class ProjectOut(BaseModel):
     n_pool: int
     n_test: int
     n_labelled: int
+
+
+class UserOut(BaseModel):
+    id: int
+    email: str
+    role: str
+
+
+class MemberIn(BaseModel):
+    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+$")
+    role: str | None = Field(None, description="Also set their role: admin, annotator or guest")
+
+
+class RoleIn(BaseModel):
+    role: str
 
 
 class QueueOut(BaseModel):
@@ -90,19 +109,47 @@ class MetricOut(BaseModel):
     finished_at: datetime | None
 
 
-# --- app ---------------------------------------------------------------------------------------
-def create_app(database_url: str | None = None, migrate: bool = True) -> FastAPI:
+class MediaOut(BaseModel):
+    clip_id: int
+    clip_key: str
+    url: str | None
+    expires_at: int | None = Field(description="Unix time the URL stops working")
+    placeholder: bool
+    reason: str | None
+
+
+# --- app -----------------------------------------------------------------------------------------
+def create_app(
+    database_url: str | None = None,
+    migrate: bool = True,
+    auth: AuthSettings | None = None,
+    storage: Storage | None = None,
+) -> FastAPI:
     if migrate:
         upgrade(database_url)
     engine = make_engine(database_url)
     Sessions = make_sessionmaker(engine)
+    auth = auth or AuthSettings.from_env()
+    verifier = Verifier(auth)
+    storage = storage or make_storage()
+    is_postgres = engine.dialect.name == "postgresql"
+
+    @event.listens_for(Sessions, "after_begin")
+    def _rls_context(session, transaction, connection):
+        """On Postgres, every transaction runs as the restricted API role with the signed-in
+        user's id, so row-level security decides which rows are visible."""
+        uid = session.info.get("uid")
+        if is_postgres and uid is not None:
+            connection.execute(text("SET LOCAL ROLE activelabel_api"))
+            connection.execute(text("SELECT set_config('app.user_id', :u, true)"), {"u": str(uid)})
 
     app = FastAPI(
         title="ActiveLabel API",
-        version="0.3.0",
+        version="0.4.0",
         description="Active learning for behaviour annotation: queue, labels, rounds, metrics.",
     )
     app.state.engine = engine
+    app.state.storage = storage
 
     def db() -> Iterator[Session]:
         with Sessions() as s:
@@ -114,13 +161,34 @@ def create_app(database_url: str | None = None, migrate: bool = True) -> FastAPI
                 raise
 
     DB = Annotated[Session, Depends(db)]
+    bearer = HTTPBearer(auto_error=False)
 
-    def current_user(s: DB, x_user_email: Annotated[str | None, Header()] = None) -> User:
-        if not x_user_email or "@" not in x_user_email:
-            raise HTTPException(401, "send your email in the X-User-Email header")
-        return service.get_or_create_user(s, x_user_email)
+    def current_user(
+        s: DB, creds: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
+    ) -> User:
+        if creds is None:
+            raise HTTPException(401, "sign in first (send Authorization: Bearer <token>)")
+        try:
+            ident = verifier.verify(creds.credentials)
+        except AuthError as e:
+            raise HTTPException(401, str(e)) from e
+        user = service.sign_in(s, ident.sub, ident.email, auth.admin_emails)
+        s.commit()  # end the unrestricted transaction; later ones carry the user's id
+        s.info["uid"] = user.id
+        return user
 
     Me = Annotated[User, Depends(current_user)]
+
+    def admin(user: Me) -> User:
+        service.require_role(user, "admin")
+        return user
+
+    def annotator(user: Me) -> User:
+        service.require_role(user, "admin", "annotator")
+        return user
+
+    Admin = Annotated[User, Depends(admin)]
+    Annotator = Annotated[User, Depends(annotator)]
 
     @app.exception_handler(service.NotFound)
     async def _not_found(_: Request, e: service.NotFound):
@@ -130,6 +198,10 @@ def create_app(database_url: str | None = None, migrate: bool = True) -> FastAPI
     async def _invalid(_: Request, e: service.Invalid):
         return JSONResponse(status_code=422, content={"detail": str(e)})
 
+    @app.exception_handler(service.Forbidden)
+    async def _forbidden(_: Request, e: service.Forbidden):
+        return JSONResponse(status_code=403, content={"detail": str(e)})
+
     @app.get("/health")
     def health() -> dict:
         return {"status": "ok"}
@@ -138,12 +210,29 @@ def create_app(database_url: str | None = None, migrate: bool = True) -> FastAPI
     def strategies() -> list[str]:
         return sorted(STRATEGIES)
 
+    # --- users ---------------------------------------------------------------------------------
+    @app.get("/me")
+    def me(user: Me) -> UserOut:
+        return UserOut(id=user.id, email=user.email, role=user.role)
+
+    @app.get("/users")
+    def list_users(s: DB, _: Admin) -> list[UserOut]:
+        users = s.scalars(select(User).where(User.email != service.SEED_EMAIL).order_by(User.id))
+        return [UserOut(id=u.id, email=u.email, role=u.role) for u in users]
+
+    @app.patch("/users/{user_id}")
+    def change_role(user_id: int, body: RoleIn, s: DB, _: Admin) -> UserOut:
+        user = s.get(User, user_id)
+        if user is None:
+            raise HTTPException(404, f"user {user_id} not found")
+        service.set_role(s, user, body.role)
+        return UserOut(id=user.id, email=user.email, role=user.role)
+
+    # --- projects ------------------------------------------------------------------------------
     def project_out(s: Session, p: Project) -> ProjectOut:
         counts = dict(
             s.execute(
-                select(Clip.split, service.func.count())
-                .where(Clip.project_id == p.id)
-                .group_by(Clip.split)
+                select(Clip.split, func.count()).where(Clip.project_id == p.id).group_by(Clip.split)
             ).all()
         )
         return ProjectOut(
@@ -160,7 +249,7 @@ def create_app(database_url: str | None = None, migrate: bool = True) -> FastAPI
         )
 
     @app.post("/projects", status_code=201)
-    def create_project(body: ProjectIn, s: DB, _: Me) -> ProjectOut:
+    def create_project(body: ProjectIn, s: DB, user: Admin) -> ProjectOut:
         try:
             p = service.import_features_file(
                 s,
@@ -173,28 +262,35 @@ def create_app(database_url: str | None = None, migrate: bool = True) -> FastAPI
                 budget_pct=body.budget_pct,
                 seed_frac=body.seed_frac,
                 seed=body.seed,
+                creator=user,
             )
         except FileNotFoundError as e:
             raise HTTPException(422, f"features file not found: {e}") from e
         return project_out(s, p)
 
     @app.get("/projects")
-    def list_projects(s: DB) -> list[ProjectOut]:
-        return [project_out(s, p) for p in s.scalars(select(Project).order_by(Project.id))]
+    def list_projects(s: DB, user: Me) -> list[ProjectOut]:
+        return [project_out(s, p) for p in service.visible_projects(s, user)]
 
     @app.get("/projects/{project_id}")
-    def get_project(project_id: int, s: DB) -> ProjectOut:
-        return project_out(s, service.get_project(s, project_id))
+    def get_project(project_id: int, s: DB, user: Me) -> ProjectOut:
+        return project_out(s, service.get_project(s, project_id, user))
 
+    @app.post("/projects/{project_id}/members", status_code=201)
+    def add_member(project_id: int, body: MemberIn, s: DB, _: Admin) -> UserOut:
+        u = service.add_member(s, project_id, body.email, body.role)
+        return UserOut(id=u.id, email=u.email, role=u.role)
+
+    # --- the loop ------------------------------------------------------------------------------
     @app.get("/projects/{project_id}/queue")
     def get_queue(
-        project_id: int, s: DB, me: Me, n: Annotated[int, Query(ge=1, le=50)] = 1
+        project_id: int, s: DB, user: Annotator, n: Annotated[int, Query(ge=1, le=50)] = 1
     ) -> list[QueueOut]:
-        items = service.claim(s, project_id, me, n)
+        service.get_project(s, project_id, user)
         out = []
-        for it in items:
+        for it in service.claim(s, project_id, user, n):
             clip = s.get(Clip, it.clip_id)
-            rnd = s.get(service.Round, it.round_id)
+            rnd = s.get(Round, it.round_id)
             out.append(
                 QueueOut(
                     queue_item_id=it.id,
@@ -209,8 +305,9 @@ def create_app(database_url: str | None = None, migrate: bool = True) -> FastAPI
         return out
 
     @app.post("/projects/{project_id}/labels", status_code=201)
-    def post_label(project_id: int, body: LabelIn, s: DB, me: Me) -> LabelOut:
-        lab = service.add_label(s, project_id, body.clip_id, me, body.value, body.flagged)
+    def post_label(project_id: int, body: LabelIn, s: DB, user: Annotator) -> LabelOut:
+        service.get_project(s, project_id, user)
+        lab = service.add_label(s, project_id, body.clip_id, user, body.value, body.flagged)
         return LabelOut(
             id=lab.id,
             clip_id=lab.clip_id,
@@ -220,12 +317,10 @@ def create_app(database_url: str | None = None, migrate: bool = True) -> FastAPI
         )
 
     @app.post("/projects/{project_id}/rounds", status_code=201)
-    def post_round(project_id: int, s: DB, _: Me) -> RoundOut:
+    def post_round(project_id: int, s: DB, _: Admin) -> RoundOut:
         rnd, metric, secs = service.timed_round(s, project_id)
         queued = s.scalar(
-            select(service.func.count())
-            .select_from(service.QueueItem)
-            .where(service.QueueItem.round_id == rnd.id)
+            select(func.count()).select_from(QueueItem).where(QueueItem.round_id == rnd.id)
         )
         return RoundOut(
             round=rnd.number,
@@ -238,8 +333,27 @@ def create_app(database_url: str | None = None, migrate: bool = True) -> FastAPI
         )
 
     @app.get("/projects/{project_id}/metrics")
-    def get_metrics(project_id: int, s: DB) -> list[MetricOut]:
+    def get_metrics(project_id: int, s: DB, user: Me) -> list[MetricOut]:
+        service.get_project(s, project_id, user)
         return [MetricOut(**m) for m in service.metrics(s, project_id)]
+
+    # --- clip playback -------------------------------------------------------------------------
+    @app.get("/projects/{project_id}/clips/{clip_id}/media")
+    def clip_media(project_id: int, clip_id: int, s: DB, user: Annotator) -> MediaOut:
+        service.get_project(s, project_id, user)
+        return MediaOut(**service.media(s, storage, project_id, clip_id))
+
+    if isinstance(storage, LocalStorage):
+
+        @app.get("/media/{key:path}", include_in_schema=False)
+        def serve_media(key: str, exp: int, sig: str):
+            reason = storage.check(key, exp, sig)
+            if reason:
+                raise HTTPException(403, reason)
+            path = storage.path(key)
+            if not path.is_file():
+                raise HTTPException(404, "media file is missing")
+            return FileResponse(path, headers={"Cache-Control": "private, max-age=60"})
 
     return app
 

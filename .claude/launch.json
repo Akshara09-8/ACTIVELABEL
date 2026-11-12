@@ -5,7 +5,12 @@
       "name": "api",
       "runtimeExecutable": ".venv/Scripts/python.exe",
       "runtimeArgs": ["-m", "uvicorn", "api.main:app", "--port", "8000"],
-      "port": 8000
+      "port": 8000,
+      "env": {
+        "DATABASE_URL": "sqlite:///data/demo.db",
+        "AUTH_JWT_SECRET": "local-dev-only-secret-change-me-0123456789",
+        "ADMIN_EMAILS": "admin@example.com"
+      }
     }
   ]
 }

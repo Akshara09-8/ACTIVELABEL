@@ -28,12 +28,13 @@ class Base(DeclarativeBase):
 
 
 class User(Base):
-    """Phase 3 identifies users by an email header; Phase 4 fills this from the auth provider."""
+    """Filled from the auth provider on first sign-in; admins change roles."""
 
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(320), unique=True)
-    role: Mapped[str] = mapped_column(String(20), default="annotator")  # admin/annotator/guest
+    auth_id: Mapped[str | None] = mapped_column(String(200), unique=True, nullable=True)  # "sub"
+    role: Mapped[str] = mapped_column(String(20), default="guest")  # admin/annotator/guest
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -48,6 +49,16 @@ class Project(Base):
     label_set: Mapped[list] = mapped_column(JSON)  # class names; a label value is an index
     seed: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ProjectMember(Base):
+    """Who can see a project. Admins see every project; everyone else only their own."""
+
+    __tablename__ = "project_members"
+    __table_args__ = (UniqueConstraint("project_id", "user_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
 
 
 class Clip(Base):

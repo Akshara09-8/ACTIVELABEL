@@ -1,4 +1,6 @@
-"""Phase 3 tests: the active-learning loop driven through HTTP, on a temporary SQLite file."""
+"""Phase 3 tests: the active-learning loop driven through HTTP, on a temporary SQLite file.
+
+A is an admin; B is an annotator in the seeded project (see tests/helpers.py)."""
 
 import threading
 import time
@@ -8,15 +10,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, select
 
-from al_core.data import make_synthetic_pool, split_pool
 from api import service
-from api.db import database_url, make_engine, make_sessionmaker, upgrade
-from api.main import create_app
+from api.db import database_url, make_engine, make_sessionmaker
 from api.models import Label, QueueItem
-
-A = {"X-User-Email": "annotator.a@example.com"}
-B = {"X-User-Email": "annotator.b@example.com"}
-NAMES = ["very low", "low", "high", "very high"]
+from tests.helpers import A, B, make_app, seed_project
 
 
 @pytest.fixture
@@ -24,22 +21,9 @@ def url(tmp_path):
     return f"sqlite:///{(tmp_path / 'test.db').as_posix()}"
 
 
-def seed_project(url, n=600, batch_size=10, strategy="least_confidence"):
-    """Import a small synthetic project; returns (project id, clip_key -> true label)."""
-    upgrade(url)
-    pool, test = split_pool(make_synthetic_pool(n=n, seed=1), 0.25, seed=0)
-    Sessions = make_sessionmaker(make_engine(url))
-    with Sessions() as s:
-        p = service.import_pool(
-            s, "demo", "synthetic", pool, test, NAMES, strategy=strategy, batch_size=batch_size
-        )
-        s.commit()
-        return p.id, dict(zip(pool.clip_ids.tolist(), pool.y.tolist(), strict=True))
-
-
 @pytest.fixture
 def app_and_project(url):
-    app = create_app(url)
+    app = make_app(url)
     pid, truth = seed_project(url)
     with TestClient(app) as client:
         yield client, pid, truth, url
@@ -60,7 +44,7 @@ def label_queue(client, pid, truth, headers, n=50):
 # --- major: the full loop over HTTP ----------------------------------------------------------
 def test_seed_retrain_queue_label_retrain(app_and_project):
     client, pid, truth, _ = app_and_project
-    start = client.get(f"/projects/{pid}").json()
+    start = client.get(f"/projects/{pid}", headers=A).json()
     assert start["n_labelled"] >= 4  # seed set, at least one per class
 
     r1 = client.post(f"/projects/{pid}/rounds", headers=A)
@@ -75,7 +59,7 @@ def test_seed_retrain_queue_label_retrain(app_and_project):
     assert r2["round"] == 2
     assert r2["n_labelled"] == start["n_labelled"] + 10
 
-    m = client.get(f"/projects/{pid}/metrics").json()
+    m = client.get(f"/projects/{pid}/metrics", headers=A).json()
     assert [row["round"] for row in m] == [1, 2]
     assert 0 <= m[1]["macro_f1"] <= 1
 
@@ -85,16 +69,16 @@ def test_seed_retrain_queue_label_retrain(app_and_project):
 
 def test_labels_persist_across_restart(url):
     pid, truth = seed_project(url)
-    app = create_app(url)
+    app = make_app(url)
     with TestClient(app) as client:
         client.post(f"/projects/{pid}/rounds", headers=A)
         labelled = {it["clip_id"] for it in label_queue(client, pid, truth, A, n=5)}
-        before = client.get(f"/projects/{pid}").json()["n_labelled"]
+        before = client.get(f"/projects/{pid}", headers=A).json()["n_labelled"]
     app.state.engine.dispose()  # "server stops"
 
-    app2 = create_app(url)  # "server starts again" on the same database file
+    app2 = make_app(url)  # "server starts again" on the same database file
     with TestClient(app2) as client:
-        after = client.get(f"/projects/{pid}").json()["n_labelled"]
+        after = client.get(f"/projects/{pid}", headers=A).json()["n_labelled"]
     assert after == before
     with make_sessionmaker(make_engine(url))() as s:
         stored = set(s.scalars(select(Label.clip_id)))
@@ -142,7 +126,7 @@ def test_two_annotators_never_get_the_same_clip_over_http(app_and_project):
 
 
 def test_concurrent_claims_are_disjoint(url):
-    create_app(url)
+    make_app(url)
     pid, _ = seed_project(url, n=800, batch_size=40)
     Sessions = make_sessionmaker(make_engine(url))
     with Sessions() as s:
@@ -186,7 +170,7 @@ def test_malformed_label_and_missing_user(app_and_project):
     assert r.status_code == 422
     r = client.post(f"/projects/{pid}/labels", json={"clip_id": 1, "value": 0})
     assert r.status_code == 401
-    assert client.get("/projects/999/metrics").status_code == 404
+    assert client.get("/projects/999/metrics", headers=A).status_code == 404
 
 
 def test_test_clips_cannot_be_labelled(app_and_project):
@@ -206,7 +190,7 @@ def test_openapi_docs_load(app_and_project):
 
 
 def test_retrain_on_1000_labelled_vectors_is_fast(url):
-    create_app(url)
+    make_app(url)
     rng = np.random.default_rng(0)
     from al_core.data import Pool
 
@@ -235,7 +219,7 @@ def test_retrain_on_1000_labelled_vectors_is_fast(url):
 
 
 def test_migration_creates_every_table(url):
-    create_app(url)
+    make_app(url)
     tables = set(inspect(make_engine(url)).get_table_names())
     expected = {"users", "projects", "clips", "labels", "rounds", "metrics", "queue_items"}
     assert expected <= tables and "alembic_version" in tables
