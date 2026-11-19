@@ -44,7 +44,12 @@ invite links to their account when they first sign in. A project you are not a m
 **Row-level security (Postgres).** Migration `0002` creates a restricted `activelabel_api` role
 and policies on every project table. The API switches to that role and sets the signed-in user's
 id for each transaction, so the database itself hides other projects' rows even if an API check
-were missed. On SQLite the API checks apply on their own.
+were missed. On SQLite the API checks apply on their own. Tested on PostgreSQL 17.7 (the version
+Supabase runs): run the Postgres tests against a throwaway database (they wipe it first):
+
+```bash
+TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55432/postgres pytest -k postgres
+```
 
 ## Clips
 

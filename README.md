@@ -84,7 +84,8 @@ official CMU-MOSEI folds. Word vectors are averaged per clip, which ignores word
 
 The API verifies Supabase sign-in tokens and checks roles on every call: admins run projects,
 annotators label in their projects, guests only view results, and other projects are invisible
-(404). On Postgres, row-level security enforces the same rule inside the database. Clips are
+(404). On Postgres, row-level security enforces the same rule inside the database (tested on
+PostgreSQL 17.7, including the full labelling loop with the policies switched on). Clips are
 served through links that expire after 10 minutes (local folder or Cloudflare R2). Checked live:
 a second account signs in as a guest, is invited as annotator, takes a clip and labels it.
 

@@ -269,3 +269,32 @@ def test_postgres_rls_hides_other_projects_labels():
     with engine.begin() as c:  # without a user id, nothing is visible
         c.execute(text("SET LOCAL ROLE activelabel_api"))
         assert c.execute(text("SELECT count(*) FROM labels")).scalar() == 0
+
+
+@pytest.mark.skipif(not PG, reason="set TEST_DATABASE_URL to a throwaway Postgres to run")
+def test_postgres_full_loop_with_rls_switched_on():
+    """The whole HTTP loop on Postgres, where every request runs under row-level security."""
+    engine = make_engine(PG)
+    with engine.begin() as c:
+        c.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
+    engine.dispose()
+    app = make_app(PG)
+    pid, truth = seed_project(PG, n=300, batch_size=5)
+    with TestClient(app) as client:
+        assert client.post(f"/projects/{pid}/rounds", headers=A).status_code == 201
+        items = client.get(f"/projects/{pid}/queue", params={"n": 5}, headers=B).json()
+        assert len(items) == 5
+        for it in items:
+            r = client.post(
+                f"/projects/{pid}/labels",
+                json={"clip_id": it["clip_id"], "value": truth[it["clip_key"]]},
+                headers=B,
+            )
+            assert r.status_code == 201, r.text
+        r2 = client.post(f"/projects/{pid}/rounds", headers=A).json()
+        assert r2["round"] == 2
+        assert len(client.get(f"/projects/{pid}/metrics", headers=B).json()) == 2
+        # an outsider sees nothing, and the database agrees
+        assert client.get("/projects", headers=OUTSIDER).json() == []
+        assert client.get(f"/projects/{pid}/metrics", headers=OUTSIDER).status_code == 404
+    app.state.engine.dispose()

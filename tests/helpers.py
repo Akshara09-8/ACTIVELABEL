@@ -23,7 +23,14 @@ B = bearer("annotator.b@example.com")  # annotator, member of the seeded project
 
 
 def make_app(url: str, media_root: Path | None = None, clock=None):
-    storage = LocalStorage(media_root or Path(url.split("///", 1)[1]).parent / "clips", SECRET)
+    if media_root is None:
+        if url.startswith("sqlite"):
+            media_root = Path(url.split("///", 1)[1]).parent / "clips"
+        else:
+            import tempfile
+
+            media_root = Path(tempfile.mkdtemp()) / "clips"
+    storage = LocalStorage(media_root, SECRET)
     if clock is not None:
         storage.clock = clock
     auth = AuthSettings(jwt_secret=SECRET, admin_emails={ADMIN})
