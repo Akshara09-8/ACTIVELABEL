@@ -437,6 +437,122 @@ def add_label(
     return label
 
 
+def skip(s: Session, project_id: int, item_id: int, user: User) -> QueueItem:
+    """Put a clip aside without labelling it. It may be picked again in a later round."""
+    item = s.get(QueueItem, item_id)
+    rnd = s.get(Round, item.round_id) if item else None
+    if item is None or rnd.project_id != project_id:
+        raise NotFound(f"queue item {item_id} not found in project {project_id}")
+    if item.status != "assigned" or item.assigned_to != user.id:
+        raise Invalid("you can only skip a clip you are currently labelling")
+    item.status = "skipped"
+    s.flush()
+    return item
+
+
+def budget_target(s: Session, project: Project) -> int:
+    n_pool = s.scalar(
+        select(func.count())
+        .select_from(Clip)
+        .where(Clip.project_id == project.id, Clip.split == "pool")
+    )
+    return max(1, round(project.budget_pct / 100 * n_pool))
+
+
+def finish_batch_if_done(s: Session, project_id: int) -> int | None:
+    """When every clip of the latest round is labelled or skipped, retrain and queue the next
+    batch straight away, so annotators never wait for an admin. Stops at the label budget.
+    Returns the new round number, or None."""
+    project = get_project(s, project_id)
+    latest = s.scalar(
+        select(Round).where(Round.project_id == project_id).order_by(Round.number.desc()).limit(1)
+    )
+    if latest is None:
+        return None
+    open_items = s.scalar(
+        select(func.count())
+        .select_from(QueueItem)
+        .where(QueueItem.round_id == latest.id, QueueItem.status.in_(["queued", "assigned"]))
+    )
+    if open_items:
+        return None
+    if len(latest_labels(s, project_id)) >= budget_target(s, project):
+        return None
+    rnd, _ = run_round(s, project_id)
+    return rnd.number
+
+
+def update_project(s: Session, project_id: int, **changes) -> Project:
+    project = get_project(s, project_id)
+    if "strategy" in changes and changes["strategy"] not in STRATEGIES:
+        raise Invalid(f"unknown strategy '{changes['strategy']}'; choose from {sorted(STRATEGIES)}")
+    for k, v in changes.items():
+        setattr(project, k, v)
+    s.flush()
+    return project
+
+
+def stats(s: Session, project_id: int) -> dict:
+    """What the dashboard and labelling pages need besides the learning curve."""
+    project = get_project(s, project_id)
+    labels = latest_labels(s, project_id)
+    counts = [0] * len(project.label_set)
+    for v in labels.values():
+        counts[v] += 1
+    latest = s.scalar(
+        select(Round).where(Round.project_id == project_id).order_by(Round.number.desc()).limit(1)
+    )
+    by_status = {}
+    if latest is not None:
+        by_status = dict(
+            s.execute(
+                select(QueueItem.status, func.count())
+                .where(QueueItem.round_id == latest.id)
+                .group_by(QueueItem.status)
+            ).all()
+        )
+    target = budget_target(s, project)
+    return {
+        "n_labelled": len(labels),
+        "label_counts": {name: counts[i] for i, name in enumerate(project.label_set)},
+        "budget_target": target,
+        "budget_reached": len(labels) >= target,
+        "round": latest.number if latest else None,
+        "batch_size": sum(by_status.values()),
+        "batch_done": by_status.get("done", 0) + by_status.get("skipped", 0),
+        "batch_open": by_status.get("queued", 0) + by_status.get("assigned", 0),
+    }
+
+
+def export_labels(s: Session, project_id: int) -> list[dict]:
+    """Latest label per clip, with who gave it."""
+    project = get_project(s, project_id)
+    latest = (
+        select(func.max(Label.id))
+        .join(Clip, Clip.id == Label.clip_id)
+        .where(Clip.project_id == project_id)
+        .group_by(Label.clip_id)
+    )
+    q = (
+        select(Clip.clip_key, Label.value, Label.flagged, User.email, Label.created_at)
+        .join(Clip, Clip.id == Label.clip_id)
+        .join(User, User.id == Label.user_id)
+        .where(Label.id.in_(latest))
+        .order_by(Clip.clip_key)
+    )
+    return [
+        {
+            "clip_key": k,
+            "value": v,
+            "label": project.label_set[v],
+            "flagged": f,
+            "labelled_by": e,
+            "labelled_at": t.isoformat() if t else "",
+        }
+        for k, v, f, e, t in s.execute(q).all()
+    ]
+
+
 # --- metrics ----------------------------------------------------------------------------------
 def metrics(s: Session, project_id: int) -> list[dict]:
     get_project(s, project_id)

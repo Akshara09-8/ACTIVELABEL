@@ -55,16 +55,19 @@ def test_seed_retrain_queue_label_retrain(app_and_project):
     assert len(items) == 10
     assert all(it["round"] == 1 and it["score"] is not None for it in items)
 
-    r2 = client.post(f"/projects/{pid}/rounds", headers=A).json()
-    assert r2["round"] == 2
-    assert r2["n_labelled"] == start["n_labelled"] + 10
-
+    # labelling the last clip of the batch retrains and queues the next batch by itself
     m = client.get(f"/projects/{pid}/metrics", headers=A).json()
     assert [row["round"] for row in m] == [1, 2]
+    assert m[1]["n_labelled"] == start["n_labelled"] + 10
+
+    r3 = client.post(f"/projects/{pid}/rounds", headers=A).json()  # an admin can still force one
+    assert r3["round"] == 3
+    m = client.get(f"/projects/{pid}/metrics", headers=A).json()
+    assert [row["round"] for row in m] == [1, 2, 3]
     assert 0 <= m[1]["macro_f1"] <= 1
 
     new = client.get(f"/projects/{pid}/queue", headers=A).json()
-    assert new and new[0]["round"] == 2  # a new queue from the new round
+    assert new and new[0]["round"] == 3  # a new queue from the newest round
 
 
 def test_labels_persist_across_restart(url):

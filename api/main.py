@@ -5,12 +5,16 @@ provider. Roles: admin (everything), annotator (label clips in their projects), 
 results of their projects). Interactive docs: http://127.0.0.1:8000/docs
 """
 
+import csv
+import io
+import os
 from collections.abc import Iterator
 from datetime import datetime
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy import event, func, select, text
@@ -18,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from al_core.strategies import STRATEGIES
 from api import service
-from api.auth import AuthError, AuthSettings, Verifier
+from api.auth import AuthError, AuthSettings, Verifier, mint_dev_token
 from api.db import make_engine, make_sessionmaker, upgrade
 from api.models import Clip, Project, QueueItem, Round, User
 from api.storage import LocalStorage, Storage, make_storage
@@ -87,6 +91,30 @@ class LabelOut(BaseModel):
     value: int
     flagged: bool
     created_at: datetime
+    next_round: int | None = Field(
+        None, description="Set when this label finished the batch and a new round started"
+    )
+
+
+class ProjectPatch(BaseModel):
+    strategy: str | None = None
+    batch_size: int | None = Field(None, ge=1, le=500)
+    budget_pct: float | None = Field(None, gt=0, le=100)
+
+
+class StatsOut(BaseModel):
+    n_labelled: int
+    label_counts: dict[str, int]
+    budget_target: int
+    budget_reached: bool
+    round: int | None
+    batch_size: int
+    batch_done: int
+    batch_open: int
+
+
+class DevLoginIn(BaseModel):
+    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+$")
 
 
 class RoundOut(BaseModel):
@@ -124,6 +152,7 @@ def create_app(
     migrate: bool = True,
     auth: AuthSettings | None = None,
     storage: Storage | None = None,
+    dev_login: bool | None = None,
 ) -> FastAPI:
     if migrate:
         upgrade(database_url)
@@ -150,6 +179,15 @@ def create_app(
     )
     app.state.engine = engine
     app.state.storage = storage
+    origins = os.environ.get("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[o.strip() for o in origins.split(",") if o.strip()],
+        allow_methods=["*"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+    if dev_login is None:
+        dev_login = os.environ.get("AUTH_DEV_LOGIN") == "1"
 
     def db() -> Iterator[Session]:
         with Sessions() as s:
@@ -209,6 +247,15 @@ def create_app(
     @app.get("/strategies")
     def strategies() -> list[str]:
         return sorted(STRATEGIES)
+
+    if dev_login:
+        if not auth.jwt_secret:
+            raise RuntimeError("AUTH_DEV_LOGIN needs AUTH_JWT_SECRET")
+
+        @app.post("/dev/login", include_in_schema=False)
+        def dev_login_token(body: DevLoginIn) -> dict:
+            """Local development only (AUTH_DEV_LOGIN=1): a token for any email, no email sent."""
+            return {"access_token": mint_dev_token(body.email.lower(), auth.jwt_secret)}
 
     # --- users ---------------------------------------------------------------------------------
     @app.get("/me")
@@ -308,12 +355,46 @@ def create_app(
     def post_label(project_id: int, body: LabelIn, s: DB, user: Annotator) -> LabelOut:
         service.get_project(s, project_id, user)
         lab = service.add_label(s, project_id, body.clip_id, user, body.value, body.flagged)
+        nxt = service.finish_batch_if_done(s, project_id)
         return LabelOut(
             id=lab.id,
             clip_id=lab.clip_id,
             value=lab.value,
             flagged=lab.flagged,
             created_at=lab.created_at,
+            next_round=nxt,
+        )
+
+    @app.post("/projects/{project_id}/queue/{item_id}/skip")
+    def skip_clip(project_id: int, item_id: int, s: DB, user: Annotator) -> dict:
+        service.get_project(s, project_id, user)
+        service.skip(s, project_id, item_id, user)
+        return {"skipped": item_id, "next_round": service.finish_batch_if_done(s, project_id)}
+
+    @app.get("/projects/{project_id}/stats")
+    def get_stats(project_id: int, s: DB, user: Me) -> StatsOut:
+        service.get_project(s, project_id, user)
+        return StatsOut(**service.stats(s, project_id))
+
+    @app.patch("/projects/{project_id}")
+    def patch_project(project_id: int, body: ProjectPatch, s: DB, _: Admin) -> ProjectOut:
+        p = service.update_project(s, project_id, **body.model_dump(exclude_none=True))
+        return project_out(s, p)
+
+    @app.get("/projects/{project_id}/labels.csv")
+    def export_labels(project_id: int, s: DB, _: Admin) -> Response:
+        rows = service.export_labels(s, project_id)
+        buf = io.StringIO()
+        cols = ["clip_key", "value", "label", "flagged", "labelled_by", "labelled_at"]
+        w = csv.DictWriter(buf, fieldnames=cols)
+        w.writeheader()
+        w.writerows(rows)
+        return Response(
+            buf.getvalue(),
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": f'attachment; filename="project-{project_id}-labels.csv"'
+            },
         )
 
     @app.post("/projects/{project_id}/rounds", status_code=201)
