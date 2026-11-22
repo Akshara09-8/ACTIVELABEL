@@ -26,3 +26,7 @@ experiments/results/
 # Node (web/ later)
 node_modules/
 dist/
+
+# web
+web/test-results/
+web/playwright-report/

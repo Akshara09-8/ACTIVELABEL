@@ -4,12 +4,25 @@
     {
       "name": "api",
       "runtimeExecutable": ".venv/Scripts/python.exe",
-      "runtimeArgs": ["-m", "uvicorn", "api.main:app", "--port", "8000"],
-      "port": 8000,
+      "runtimeArgs": ["-m", "uvicorn", "api.main:app", "--port", "8010"],
+      "port": 8010,
+      "autoPort": false,
       "env": {
         "DATABASE_URL": "sqlite:///data/demo.db",
         "AUTH_JWT_SECRET": "local-dev-only-secret-change-me-0123456789",
-        "ADMIN_EMAILS": "admin@example.com"
+        "AUTH_DEV_LOGIN": "1",
+        "ADMIN_EMAILS": "admin@example.com",
+        "CORS_ORIGINS": "http://localhost:5180,http://127.0.0.1:5180"
+      }
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "C:/Users/aksha/AppData/Local/Temp/claude/3057e3ab5f77e37f/9e43cd0e-4f72-4775-9f85-96073cc77850/scratchpad/nodedl/node-v26.13.1-win-x64/node.exe",
+      "runtimeArgs": ["web/node_modules/vite/bin/vite.js", "web", "--port", "5180", "--strictPort"],
+      "port": 5180,
+      "autoPort": false,
+      "env": {
+        "VITE_API_URL": "http://127.0.0.1:8010"
       }
     }
   ]

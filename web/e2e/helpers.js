@@ -1,0 +1,26 @@
+import { expect } from "@playwright/test";
+
+export const API = "http://127.0.0.1:8020";
+export const PAGES = ["/label", "/dashboard", "/settings"];
+
+export async function signIn(page, email) {
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).not.toHaveURL(/\/login$/);
+}
+
+export async function apiGet(page, path) {
+  return page.evaluate(
+    async ([api, p]) => {
+      const token = localStorage.getItem("activelabel.devToken");
+      const res = await fetch(api + p, { headers: { Authorization: `Bearer ${token}` } });
+      return res.json();
+    },
+    [API, path],
+  );
+}
+
+export async function useProject(page, name) {
+  await page.getByLabel("Project").selectOption({ label: name });
+}

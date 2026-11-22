@@ -14,7 +14,7 @@ and the real experiment uses CMU-MOSEI's public precomputed features (see `data/
 | `al_core/`     | shared package: data loading, strategies, loop | 0–2   |
 | `experiments/` | scripts that run the simulation and make plots | 1–2   |
 | `api/`         | FastAPI backend, database, sign-in, clip storage (see `api/README.md`) | 3–4 |
-| `web/`         | React frontend                                 | 5     |
+| `web/`         | React frontend: 4 pages, Playwright tests (see `web/README.md`) | 5 |
 
 ## Results so far
 
@@ -79,6 +79,14 @@ bash experiments/run_mosei_all.sh
 
 **Limits.** One linear model, 5 seeds, budgets up to 10%. Splits are by video but are not the
 official CMU-MOSEI folds. Word vectors are averaged per clip, which ignores word order.
+
+### Web app (Phase 5)
+
+Four pages in the dark Midnight Focus scheme: sign in, label (keys 1–3, Enter, S), dashboard
+(learning curve + table, labels per class) and settings. Finishing a batch retrains and queues the
+next one automatically. 8 Playwright tests pass, including the full flow, keyboard labelling,
+the curve matching `/metrics`, WCAG 2 AA (axe), a 375 px layout and sign-out across tabs.
+Lighthouse on the dashboard: 85 mobile, 100 desktop.
 
 ### Sign-in, roles and clips (Phase 4)
 
