@@ -1,8 +1,11 @@
-// End-to-end tests: a fresh seeded API (port 8020) and the web app (port 5190), driven by Chromium.
+// End-to-end tests, driven by Chromium.
+// Local (default): a fresh seeded API on :8020 and the web app on :5190.
+// Deployed: set E2E_BASE_URL and E2E_API_URL; no servers are started (see DEPLOY.md).
 import { defineConfig, devices } from "@playwright/test";
 
-const API = "http://127.0.0.1:8020";
-const WEB = "http://127.0.0.1:5190";
+const DEPLOYED = Boolean(process.env.E2E_BASE_URL);
+const API = process.env.E2E_API_URL || "http://127.0.0.1:8020";
+const WEB = process.env.E2E_BASE_URL || "http://127.0.0.1:5190";
 const py = process.platform === "win32" ? ".venv\\Scripts\\python.exe" : ".venv/bin/python";
 
 export default defineConfig({
@@ -13,7 +16,7 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   reporter: [["list"]],
   use: { baseURL: WEB, trace: "retain-on-failure", ...devices["Desktop Chrome"] },
-  webServer: [
+  webServer: DEPLOYED ? undefined : [
     {
       command: `${py} -m api.seed_demo --fresh && ${py} -m uvicorn api.main:app --host 127.0.0.1 --port 8020`,
       cwd: "..",
@@ -22,7 +25,6 @@ export default defineConfig({
       timeout: 120_000,
       env: {
         DATABASE_URL: "sqlite:///data/e2e.db",
-        AUTH_JWT_SECRET: "e2e-only-secret-0123456789-abcdefghijklmnop",
         AUTH_DEV_LOGIN: "1",
         ADMIN_EMAILS: "admin@example.com",
         CORS_ORIGINS: WEB,

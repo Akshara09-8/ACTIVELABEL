@@ -30,3 +30,4 @@ dist/
 # web
 web/test-results/
 web/playwright-report/
+results/*.log

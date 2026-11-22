@@ -16,6 +16,7 @@ const WHY = {
   entropy: "Uncertainty · entropy",
   kmeans: "Diversity · k-means",
   coreset: "Diversity · core-set",
+  hybrid: "Hybrid · uncertain, spread out",
   random: "Random pick",
 };
 

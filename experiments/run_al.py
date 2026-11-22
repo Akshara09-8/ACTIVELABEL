@@ -27,7 +27,9 @@ from al_core.model import evaluate, make_model
 from al_core.simulate import simulate, summarise
 from al_core.strategies import FAMILY, HEADLINE, STRATEGIES
 
-RESULTS = Path(__file__).parent / "results"
+ROOT = Path(__file__).resolve().parent.parent
+RESULTS = ROOT / "results"  # tracked: every reported number comes from these files
+FIGURES = ROOT / "docs" / "figures"
 FRACTIONS = [round(0.01 * i, 2) for i in range(1, 11)]  # 1% .. 10% of the pool
 
 
@@ -70,28 +72,40 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--strategies", nargs="+", default=list(STRATEGIES))
     p.add_argument("--batch", type=int, default=50)
     p.add_argument("--jobs", type=int, default=-1)
+    p.add_argument(
+        "--append",
+        action="store_true",
+        help="add these strategies to existing results (replacing their old rows)",
+    )
     args = p.parse_args(argv)
 
     t0 = time.perf_counter()
     name, pool, test = load(args.path)
     top = ceiling(pool, test)
     curves = run_sweep(pool, test, args.strategies, range(args.seeds), args.batch, args.jobs)
+    old = RESULTS / f"al_{name}.csv"
+    if args.append and old.exists():
+        prev = pd.read_csv(old)
+        curves = pd.concat(
+            [prev[~prev["strategy"].isin(args.strategies)], curves], ignore_index=True
+        )
+    strategies = [s for s in STRATEGIES if s in set(curves["strategy"])]
     summary = summarise(curves, top["macro_f1"])
     secs = time.perf_counter() - t0
 
     RESULTS.mkdir(exist_ok=True)
+    FIGURES.mkdir(parents=True, exist_ok=True)
     curves.to_csv(RESULTS / f"al_{name}.csv", index=False)
     summary.to_csv(RESULTS / f"al_{name}_summary.csv", index=False)
 
     from experiments.plot import plot_curves  # matplotlib only needed here
 
-    shown = [s for s in HEADLINE if s in args.strategies] or args.strategies
+    shown = [s for s in HEADLINE if s in strategies] or strategies
     import matplotlib.pyplot as plt
 
-    for strats, suffix in [(shown, ""), (args.strategies, "_all")]:
-        plt.close(
-            plot_curves(curves, top, name, len(pool), strats, RESULTS / f"al_{name}{suffix}.png")
-        )
+    for strats, suffix in [(shown, ""), (strategies, "_all")]:
+        out = FIGURES / f"learning_curve_{name}{suffix}.png"
+        plt.close(plot_curves(curves, top, name, len(pool), strats, out))
 
     print(f"data: {name}  pool {len(pool)}  test {len(test)}  seeds {args.seeds}")
     print(f"ceiling (100% of pool): macro-F1 {top['macro_f1']:.3f}  accuracy {top['accuracy']:.3f}")

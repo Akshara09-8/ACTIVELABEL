@@ -9,7 +9,6 @@
       "autoPort": false,
       "env": {
         "DATABASE_URL": "sqlite:///data/demo.db",
-        "AUTH_JWT_SECRET": "local-dev-only-secret-change-me-0123456789",
         "AUTH_DEV_LOGIN": "1",
         "ADMIN_EMAILS": "admin@example.com",
         "CORS_ORIGINS": "http://localhost:5180,http://127.0.0.1:5180"

@@ -15,7 +15,6 @@ const py = process.platform === "win32" ? ".venv\\Scripts\\python.exe" : ".venv/
 const env = {
   ...process.env,
   DATABASE_URL: "sqlite:///data/lighthouse.db",
-  AUTH_JWT_SECRET: "lighthouse-only-secret-0123456789-abcdefgh",
   AUTH_DEV_LOGIN: "1",
   ADMIN_EMAILS: "admin@example.com",
   CORS_ORIGINS: WEB,

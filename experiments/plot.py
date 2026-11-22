@@ -11,7 +11,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
 # Scheme A (Lab Calm) strategy colours; the line style separates variants within a family.
-COLOR = {"uncertainty": "#0F766E", "diversity": "#7C3AED", "random": "#8A949E"}
+COLOR = {"uncertainty": "#0F766E", "diversity": "#7C3AED", "random": "#8A949E", "hybrid": "#B45309"}
 STYLE = {
     "random": "--",
     "least_confidence": "-",
@@ -19,6 +19,7 @@ STYLE = {
     "entropy": ":",
     "kmeans": "-",
     "coreset": (0, (6, 2)),
+    "hybrid": "-",
 }
 LABEL = {
     "random": "Random",
@@ -27,6 +28,7 @@ LABEL = {
     "entropy": "Uncertainty (entropy)",
     "kmeans": "Diversity (k-means)",
     "coreset": "Diversity (core-set)",
+    "hybrid": "Hybrid (uncertain, then spread out)",
 }
 INK, MUTED, GRID = "#16212C", "#52606D", "#E3E8ED"
 

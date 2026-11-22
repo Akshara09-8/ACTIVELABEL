@@ -70,3 +70,21 @@ def test_coreset_first_pick_is_farthest_from_labelled():
     first = STRATEGIES["coreset"](ctx)[0]
     d = ((ctx.X[ctx.unlabelled][:, None] - ctx.X[ctx.labelled][None]) ** 2).sum(-1).min(1)
     assert first == ctx.unlabelled[np.argmax(d)]
+
+
+def test_hybrid_picks_uncertain_clips_from_different_groups():
+    ctx = make_ctx(k=10)
+    picked = STRATEGIES["hybrid"](ctx)
+    assert len(set(picked.tolist())) == 10
+    assert set(picked.tolist()) <= set(ctx.unlabelled.tolist())
+    # every pick is among the 10k most uncertain clips
+    unc = 1 - ctx.model.predict_proba(ctx.X_raw[ctx.unlabelled]).max(axis=1)
+    top = set(ctx.unlabelled[np.argsort(-unc)[:100]].tolist())
+    assert set(picked.tolist()) <= top
+
+    # and they are more spread out than the 10 most uncertain clips
+    def spread(idx):
+        P = ctx.X[idx]
+        return np.sqrt(((P[:, None] - P[None]) ** 2).sum(-1)).mean()
+
+    assert spread(picked) > spread(ctx.unlabelled[np.argsort(-unc)[:10]])

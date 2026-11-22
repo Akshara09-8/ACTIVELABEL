@@ -95,7 +95,7 @@ class S3Storage(Storage):
         return url, int(time.time()) + self.ttl
 
 
-def make_storage() -> Storage:
+def make_storage(fallback_secret: str | None = None) -> Storage:
     ttl = int(os.environ.get("CLIP_URL_TTL", "600"))
     if os.environ.get("STORAGE_BACKEND", "local") == "s3":
         return S3Storage(
@@ -105,7 +105,7 @@ def make_storage() -> Storage:
             aws_access_key_id=os.environ.get("S3_ACCESS_KEY_ID"),
             aws_secret_access_key=os.environ.get("S3_SECRET_ACCESS_KEY"),
         )
-    secret = os.environ.get("MEDIA_SECRET") or os.environ.get("AUTH_JWT_SECRET")
+    secret = os.environ.get("MEDIA_SECRET") or os.environ.get("AUTH_JWT_SECRET") or fallback_secret
     if not secret:
         raise RuntimeError("set MEDIA_SECRET (or AUTH_JWT_SECRET) to sign local clip URLs")
     return LocalStorage(ROOT / "data" / "clips", secret, ttl)

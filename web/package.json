@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "lighthouse": "node e2e/lighthouse.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.1",

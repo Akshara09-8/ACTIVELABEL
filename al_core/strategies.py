@@ -87,6 +87,30 @@ def coreset(ctx: Context) -> np.ndarray:
     return ctx.unlabelled[np.array(chosen)]
 
 
+HYBRID_POOL_FACTOR = 10
+
+
+def hybrid(ctx: Context) -> np.ndarray:
+    """Uncertainty, then diversity: take the 10k least-confident clips, cluster them into k
+    groups, and pick the most uncertain clip in each group. Avoids a batch of near-duplicates."""
+    unc = 1.0 - _proba(ctx).max(axis=1)
+    m = min(len(unc), HYBRID_POOL_FACTOR * ctx.k)
+    if m <= ctx.k:
+        return _top_k(unc, ctx)
+    top = np.argsort(-unc, kind="stable")[:m]  # positions within ctx.unlabelled
+    seed = int(ctx.rng.integers(2**31))
+    km = MiniBatchKMeans(n_clusters=ctx.k, n_init=3, random_state=seed, batch_size=1024)
+    groups = km.fit_predict(ctx.X[ctx.unlabelled[top]])
+    chosen = []
+    for g in range(ctx.k):
+        members = top[groups == g]
+        if len(members):
+            chosen.append(members[np.argmax(unc[members])])
+    rest = [i for i in top if i not in set(chosen)]  # an empty cluster: top up by uncertainty
+    chosen += rest[: ctx.k - len(chosen)]
+    return ctx.unlabelled[np.array(chosen)]
+
+
 STRATEGIES: dict[str, Callable[[Context], np.ndarray]] = {
     "random": random_sampling,
     "least_confidence": least_confidence,
@@ -94,6 +118,7 @@ STRATEGIES: dict[str, Callable[[Context], np.ndarray]] = {
     "entropy": entropy,
     "kmeans": kmeans_diversity,
     "coreset": coreset,
+    "hybrid": hybrid,
 }
 
 FAMILY = {
@@ -103,6 +128,7 @@ FAMILY = {
     "entropy": "uncertainty",
     "kmeans": "diversity",
     "coreset": "diversity",
+    "hybrid": "hybrid",
 }
 
 # Fixed before any results were seen: the one variant per family shown on the headline plot.

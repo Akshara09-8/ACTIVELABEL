@@ -277,6 +277,7 @@ def load_state(s: Session, project_id: int) -> State:
 # --- retrain + requery ------------------------------------------------------------------------
 UNCERTAINTY_SCORE = {
     "least_confidence": lambda p: 1.0 - p.max(axis=1),
+    "hybrid": lambda p: 1.0 - p.max(axis=1),
     "margin": lambda p: 1.0 - (np.sort(p, axis=1)[:, -1] - np.sort(p, axis=1)[:, -2]),
     "entropy": lambda p: -(np.clip(p, 1e-12, 1) * np.log(np.clip(p, 1e-12, 1))).sum(axis=1),
 }

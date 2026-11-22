@@ -8,6 +8,7 @@ results of their projects). Interactive docs: http://127.0.0.1:8000/docs
 import csv
 import io
 import os
+import secrets
 from collections.abc import Iterator
 from datetime import datetime
 from typing import Annotated
@@ -159,8 +160,14 @@ def create_app(
     engine = make_engine(database_url)
     Sessions = make_sessionmaker(engine)
     auth = auth or AuthSettings.from_env()
+    if dev_login is None:
+        dev_login = os.environ.get("AUTH_DEV_LOGIN") == "1"
+    if dev_login and not auth.jwt_secret:
+        # Local development only: a throwaway signing key, so no secret needs to live anywhere.
+        # Tokens stop working when the server restarts.
+        auth.jwt_secret = secrets.token_urlsafe(32)
     verifier = Verifier(auth)
-    storage = storage or make_storage()
+    storage = storage or make_storage(fallback_secret=auth.jwt_secret)
     is_postgres = engine.dialect.name == "postgresql"
 
     @event.listens_for(Sessions, "after_begin")
@@ -174,7 +181,7 @@ def create_app(
 
     app = FastAPI(
         title="ActiveLabel API",
-        version="0.4.0",
+        version="0.6.0",
         description="Active learning for behaviour annotation: queue, labels, rounds, metrics.",
     )
     app.state.engine = engine
@@ -186,8 +193,6 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["Authorization", "Content-Type"],
     )
-    if dev_login is None:
-        dev_login = os.environ.get("AUTH_DEV_LOGIN") == "1"
 
     def db() -> Iterator[Session]:
         with Sessions() as s:
@@ -239,6 +244,12 @@ def create_app(
     @app.exception_handler(service.Forbidden)
     async def _forbidden(_: Request, e: service.Forbidden):
         return JSONResponse(status_code=403, content={"detail": str(e)})
+
+    @app.get("/health/db")
+    def health_db(s: DB) -> dict:
+        """Touches the database too, so a keep-alive ping also stops a free database pausing."""
+        s.execute(text("SELECT 1"))
+        return {"status": "ok", "database": "ok"}
 
     @app.get("/health")
     def health() -> dict:

@@ -10,6 +10,7 @@ const STRATEGIES = [
   { id: "entropy", name: "Uncertainty", detail: "entropy", hint: "Prediction spread across classes", dot: "bg-uncertainty" },
   { id: "kmeans", name: "Diversity", detail: "k-means", hint: "Clips that cover the feature space", dot: "bg-diversity" },
   { id: "coreset", name: "Diversity", detail: "core-set", hint: "Clips farthest from anything labelled", dot: "bg-diversity" },
+  { id: "hybrid", name: "Hybrid", detail: "uncertain + spread", hint: "Uncertain clips, spread out", dot: "bg-good" },
   { id: "random", name: "Random", detail: "baseline", hint: "Any unlabelled clip", dot: "bg-random" },
 ];
 
@@ -117,8 +118,8 @@ export default function Settings() {
                   on ? "border-2 border-primary bg-soft" : "border border-border bg-surface enabled:hover:bg-raised"
                 }`}
               >
-                <span className="flex items-center gap-2 font-semibold">
-                  <span className={`h-2.5 w-2.5 rounded-full ${st.dot}`} aria-hidden="true" />
+                <span className="font-semibold">
+                  <span className={`mr-2 inline-block h-2.5 w-2.5 rounded-full align-middle ${st.dot}`} aria-hidden="true" />
                   {st.name} <span className="font-normal text-muted">· {st.detail}</span>
                 </span>
                 <span className="text-[13px] text-muted">{st.hint}</span>

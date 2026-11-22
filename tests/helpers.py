@@ -9,7 +9,7 @@ from api.db import make_engine, make_sessionmaker, upgrade
 from api.main import create_app
 from api.storage import LocalStorage
 
-SECRET = "test-secret-not-for-production-0123456789"
+SECRET = "test-secret-not-for-production-0123456789"  # pragma: allowlist secret
 ADMIN = "admin@example.com"
 NAMES = ["very low", "low", "high", "very high"]
 

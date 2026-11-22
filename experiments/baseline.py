@@ -16,7 +16,7 @@ from pathlib import Path
 from al_core.data import Pool, load_features, make_synthetic_pool, split_pool
 from al_core.model import evaluate, make_majority_baseline, make_model
 
-RESULTS = Path(__file__).parent / "results"
+RESULTS = Path(__file__).resolve().parent.parent / "results"
 
 
 def train_test(argv: list[str]) -> tuple[str, Pool, Pool]:

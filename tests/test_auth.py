@@ -225,7 +225,7 @@ def test_s3_presigned_url_carries_a_10_minute_expiry():
         ttl=600,
         endpoint_url="https://account-id.r2.cloudflarestorage.com",
         aws_access_key_id="AKIAEXAMPLE",
-        aws_secret_access_key="example-secret",
+        aws_secret_access_key="example-secret",  # pragma: allowlist secret
     )
     url, exp = st.signed_url("projects/1/abc.mp4")
     assert "X-Amz-Expires=600" in url and "X-Amz-Signature=" in url

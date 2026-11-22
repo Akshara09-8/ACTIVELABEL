@@ -1,0 +1,23 @@
+# Keeps the free services awake. Set repository variables (Settings > Secrets and variables >
+# Actions > Variables): API_URL (the Render URL). Does nothing until API_URL is set.
+#  - every 14 minutes during demo hours: GET /health so Render does not put the API to sleep
+#  - the same request reaches Supabase through the API, so the free database never pauses
+name: Keep alive
+
+on:
+  schedule:
+    - cron: "*/14 6-20 * * *" # 06:00-20:59 UTC
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    if: ${{ vars.API_URL != '' }}
+    steps:
+      - name: Wake the API and touch the database
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS --max-time 90 "${{ vars.API_URL }}/health/db"; then exit 0; fi
+            sleep 15
+          done
+          echo "API did not answer"; exit 1

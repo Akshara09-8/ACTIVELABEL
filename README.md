@@ -1,118 +1,110 @@
 # ActiveLabel
 
-If an expert can only label 5% of the clips, which 5% should they label?
-This project compares random, uncertainty-based and diversity-based sampling for
-behaviour annotation and plots accuracy against the number of labelled clips.
+**If an expert can only label 5% of the clips, which 5% should they label?**
 
-No dataset requires an access form: development runs on a built-in synthetic pool,
-and the real experiment uses CMU-MOSEI's public precomputed features (see `data/README.md`).
+ActiveLabel compares ways of choosing which clips to send to a human labeller: at random, the
+clips the model is least sure about (uncertainty), clips that cover the data (diversity), or a
+mix of both. It measures model quality against the number of labels, then turns the winning
+idea into a working labelling app.
 
-## Layout
+## The finding
 
-| folder         | what                                           | phase |
-|----------------|------------------------------------------------|-------|
-| `al_core/`     | shared package: data loading, strategies, loop | 0–2   |
-| `experiments/` | scripts that run the simulation and make plots | 1–2   |
-| `api/`         | FastAPI backend, database, sign-in, clip storage (see `api/README.md`) | 3–4 |
-| `web/`         | React frontend: 4 pages, Playwright tests (see `web/README.md`) | 5 |
+<!-- results:headline -->
+**With facial + text features, label the clips the model is least sure about.** At a 5% budget (928 of 18,556 clips), uncertainty sampling reaches macro-F1 0.504 against 0.471 for random, better in 5 of 5 seeds; random picking needs 1,856 labels (10% of the pool) to reach the same.
+<!-- /results:headline -->
 
-## Results so far
+**It depends on the features.** With facial features alone, no strategy beats random: the model's
+uncertainty is mostly noise. Text carries most of the sentiment signal, and once the model is good
+enough, its doubts point at the clips worth labelling. On clean synthetic clusters, diversity
+(core-set) wins instead.
 
-### Headline: which 5% should the expert label?
+![Learning curves on CMU-MOSEI, facial + text features](docs/figures/learning_curve_mosei_facial_text.png)
 
-**With facial + text features, label the clips the model is least sure about.** At a 5% budget
-(928 of 18,556 clips), uncertainty sampling (least confidence) reaches macro-F1 0.504; random
-picking needs 10% of the pool (1,856 labels) to reach 0.505. Uncertainty sampling halves the
-labelling for the same quality, and beats random in all 5 seeds. Diversity sampling (k-means,
-core-set) does not help: it is slightly worse than random.
+<!-- results:table -->
+| strategy | MOSEI facial + text (928 labels) | MOSEI text (935 labels) | MOSEI facial (928 labels) | Synthetic (80 labels) |
+|---|---|---|---|---|
+| Random | 0.471 | 0.468 | 0.380 | 0.518 |
+| Uncertainty: least confidence | **0.504 (+0.033, 5/5)** | **0.502 (+0.034, 5/5)** | 0.375 (-0.006, 2/5) | 0.508 (-0.010, 3/5) |
+| Uncertainty: margin | **0.495 (+0.023, 5/5)** | **0.491 (+0.024, 5/5)** | 0.372 (-0.008, 2/5) | 0.527 (+0.010, 3/5) |
+| Uncertainty: entropy | **0.511 (+0.040, 5/5)** | **0.506 (+0.038, 5/5)** | 0.374 (-0.006, 2/5) | 0.515 (-0.002, 3/5) |
+| Diversity: k-means | 0.465 (-0.007, 1/5) | 0.466 (-0.002, 1/5) | 0.364 (-0.016, 1/5) | 0.504 (-0.013, 2/5) |
+| Diversity: core-set | 0.465 (-0.006, 2/5) | 0.465 (-0.003, 2/5) | 0.369 (-0.011, 1/5) | **0.573 (+0.055, 5/5)** |
+| Hybrid: uncertain, then spread out | **0.503 (+0.031, 5/5)** | **0.499 (+0.031, 5/5)** | 0.378 (-0.002, 2/5) | 0.533 (+0.015, 4/5) |
+| *All labels (ceiling)* | *0.572* | *0.558* | *0.406* | *0.654* |
 
-**The answer depends on how informative the features are.** With facial features alone, no
-strategy beats random. Text features carry most of the sentiment signal; once the model is
-good enough for its uncertainty to mean something, uncertainty sampling pays off.
+Macro-F1 at 5% of the pool, mean of 5 seeds. In brackets: the mean difference from random (paired by seed) and the number of seeds where the strategy beat random. **Bold**: better than random in every seed. Source: `results/al_*.csv`, `results/baseline_*.json`.
+<!-- /results:table -->
 
-![Learning curves on CMU-MOSEI, facial + text](docs/figures/learning_curve_mosei_facial_text.png)
+The headline variants (least confidence, k-means) were chosen before any run; the others are
+reported so nothing is picked after the fact. The full method, every plot and the limits are in
+the [report](docs/report.md).
 
-Macro-F1 at 5% of the pool, mean of 5 seeds; difference vs random is paired by seed, with the
-number of seeds (of 5) where the strategy beat random:
+## The app
 
-| strategy                      | facial + text  | vs random        | text only | vs random        | facial only | vs random     | synthetic | vs random        |
-|-------------------------------|----------------|------------------|-----------|------------------|-------------|---------------|-----------|------------------|
-| Random                        | 0.471          | —                | 0.468     | —                | 0.380       | —             | 0.518     | —                |
-| Uncertainty: least confidence | 0.504          | **+0.033 (5/5)** | 0.502     | **+0.034 (5/5)** | 0.375       | −0.006 (2/5)  | 0.508     | −0.010 (3/5)     |
-| Uncertainty: margin           | 0.495          | +0.023 (5/5)     | 0.491     | +0.024 (5/5)     | 0.372       | −0.008 (2/5)  | 0.527     | +0.010 (3/5)     |
-| Uncertainty: entropy          | 0.511          | +0.040 (5/5)     | 0.506     | +0.038 (5/5)     | 0.374       | −0.006 (2/5)  | 0.515     | −0.002 (3/5)     |
-| Diversity: k-means            | 0.465          | −0.007 (1/5)     | 0.466     | −0.002 (1/5)     | 0.364       | −0.016 (1/5)  | 0.504     | −0.013 (2/5)     |
-| Diversity: core-set           | 0.465          | −0.006 (2/5)     | 0.465     | −0.003 (2/5)     | 0.369       | −0.011 (1/5)  | **0.573** | **+0.055 (5/5)** |
-| *All labels (ceiling)*        | *0.572*        |                  | *0.558*   |                  | *0.406*     |               | *0.654*   |                  |
+A labelling loop that runs the same code: annotators label one clip at a time with the keyboard,
+finishing a batch retrains the model and queues the next uncertain clips, and the dashboard draws
+the learning curve. Sign-in, roles (admin, annotator, guest) and project privacy are enforced by
+the API and by row-level security in Postgres.
 
-Least confidence and k-means were fixed as the headline variants before any run; the others are
-shown for completeness, not picked after seeing results. Uncertainty sampling also lifts
-accuracy at 5% on facial + text (0.557 vs 0.505 for random). On the synthetic data, where
-classes form clean clusters, core-set diversity is the only clear winner.
+| Label | Dashboard |
+|---|---|
+| ![Labelling page](docs/screenshots/label.png) | ![Dashboard](docs/screenshots/dashboard.png) |
+| **Sign in** | **Settings** |
+| ![Sign-in page](docs/screenshots/login.png) | ![Settings page](docs/screenshots/settings.png) |
 
-All plots (every variant): [facial + text](docs/figures/learning_curve_mosei_facial_text_all.png),
-[text](docs/figures/learning_curve_mosei_text_all.png),
-[facial](docs/figures/learning_curve_mosei_facial_all.png),
-[synthetic](docs/figures/learning_curve_synthetic_all.png).
+A [two-minute walkthrough video](docs/media/walkthrough.webm) shows the whole flow. (Demo data
+is synthetic; its earlier rounds were labelled by a simulated expert.)
 
-### Ceilings (Phase 1)
+![Architecture](docs/figures/architecture.svg)
 
-Logistic regression trained on every labelled clip in the pool, scored on the held-out test set
-(3 classes for MOSEI: negative / neutral / positive).
-
-| data                     | features | clips (pool / test) | macro-F1 | accuracy | majority-class macro-F1 |
-|--------------------------|----------|---------------------|----------|----------|-------------------------|
-| Synthetic (4 classes)    | 32       | 1,600 / 400         | 0.654    | 0.730    | 0.152                   |
-| MOSEI facial (FACET 4.2) | 35       | 18,556 / 4,527      | 0.406    | 0.423    | 0.222                   |
-| MOSEI text (GloVe)       | 300      | 18,691 / 4,568      | 0.558    | 0.583    | 0.222                   |
-| MOSEI facial + text      | 335      | 18,556 / 4,527      | 0.572    | 0.594    | 0.222                   |
-
-Export: 23,259 labelled clips; 176 have no usable facial frames and are left out of the facial
-tables. Export takes 0.2–0.3 s per 100 clips. Sweep time on a laptop: 2.3 min (facial),
-12.8 min (text), 15.3 min (facial + text), 0.5 min (synthetic).
-
-Reproduce everything (after downloading the three `.csd` files, see `data/README.md`):
+## Reproduce
 
 ```bash
-bash experiments/run_mosei_all.sh
+python -m experiments.reproduce --download
 ```
 
-**Limits.** One linear model, 5 seeds, budgets up to 10%. Splits are by video but are not the
-official CMU-MOSEI folds. Word vectors are averaged per clip, which ignores word order.
+That downloads the public CMU-MOSEI features (about 3.2 GB, no access form), exports one row per
+clip, runs every baseline and sweep (7 strategies × 5 seeds × budgets of 1–10%), redraws the
+plots and rewrites the tables above from `results/*.csv`. It takes about 45 minutes on a laptop.
+Without `--download` it runs the synthetic experiment only (about a minute).
 
-### Web app (Phase 5)
+## Run it locally
 
-Four pages in the dark Midnight Focus scheme: sign in, label (keys 1–3, Enter, S), dashboard
-(learning curve + table, labels per class) and settings. Finishing a batch retrains and queues the
-next one automatically. 8 Playwright tests pass, including the full flow, keyboard labelling,
-the curve matching `/metrics`, WCAG 2 AA (axe), a 375 px layout and sign-out across tabs.
-Lighthouse on the dashboard: 85 mobile, 100 desktop.
-
-### Sign-in, roles and clips (Phase 4)
-
-The API verifies Supabase sign-in tokens and checks roles on every call: admins run projects,
-annotators label in their projects, guests only view results, and other projects are invisible
-(404). On Postgres, row-level security enforces the same rule inside the database (tested on
-PostgreSQL 17.7, including the full labelling loop with the policies switched on). Clips are
-served through links that expire after 10 minutes (local folder or Cloudflare R2). Checked live:
-a second account signs in as a guest, is invited as annotator, takes a clip and labels it.
-
-### Backend (Phase 3)
-
-The loop runs over HTTP: `POST /projects/{id}/rounds` retrains and queues the next batch,
-`GET …/queue` hands clips to annotators, `POST …/labels` records answers, `GET …/metrics`
-returns the learning curve. Tested end to end with curl on a 3,000-clip MOSEI pool: a round
-(retrain + requery) takes 0.2–0.3 s; retraining on 1,000 labelled 335-dim vectors takes about
-1 s in the test suite. SQLite locally; Postgres via `DATABASE_URL`. Details: `api/README.md`.
-
-## Setup (Windows, PowerShell)
-
-```powershell
+```bash
 py -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
-pre-commit install
 pytest
-python -m experiments.check_data
-uvicorn api.main:app --port 8000   # backend, docs at /docs
 ```
+
+Then start the API and the web app: see [api/README.md](api/README.md) and
+[web/README.md](web/README.md). To put it online for $0 (Cloudflare Pages, Render, Supabase,
+Cloudflare R2), follow [DEPLOY.md](DEPLOY.md).
+
+## What is where
+
+| folder         | what                                                                     |
+|----------------|--------------------------------------------------------------------------|
+| `al_core/`     | shared Python package: data loading, the model, 7 strategies, the loop   |
+| `experiments/` | export, baseline, sweep, plots, tables, `reproduce`                      |
+| `results/`     | every number in this README and the report (CSV and JSON)                |
+| `api/`         | FastAPI backend: database, migrations, sign-in, roles, clip storage      |
+| `web/`         | React app: 4 pages, Playwright tests, Lighthouse and video scripts       |
+| `docs/`        | report, figures, screenshots, walkthrough video                          |
+
+## Tests
+
+* **Python:** strategies, the simulation (no test-set leakage, same seed gives the same curve),
+  the MOSEI export, the API loop, two annotators never getting the same clip, roles, expiring
+  clip links, Postgres row-level security, a secret scan, README links and spelling, and the
+  tables above matching `results/`.
+* **Browser:** 10 Playwright tests: sign in → label 5 clips → new dashboard point; keyboard
+  labelling; the chart matching the API; WCAG 2 AA on every page; a 375 px phone layout; loading
+  and empty states; sign-out across tabs; the "waking up" message; the 404 page.
+* **Performance:** Lighthouse on the dashboard scores 85 on mobile and 100 on desktop.
+
+## Data and licence
+
+Code: MIT (see [LICENSE](LICENSE)). CMU-MOSEI belongs to Carnegie Mellon University and its
+authors; this repo contains none of it. Its features come from an unofficial Hugging Face mirror
+(`reeha-parkar/cmu-mosei-comp-seq`) because the official server is often offline.

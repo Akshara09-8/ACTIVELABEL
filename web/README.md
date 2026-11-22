@@ -44,7 +44,7 @@ npm run test:e2e          # starts a fresh seeded API on :8020 and the app on :5
 node e2e/lighthouse.mjs   # Lighthouse performance on the signed-in dashboard (production build)
 ```
 
-The 8 end-to-end tests cover:
+The 10 end-to-end tests cover:
 
 - **Main flow:** sign in → label 5 clips → finish the batch → a new dashboard point.
 - **Keyboard:** 1–3, Enter and S.
@@ -54,5 +54,10 @@ The 8 end-to-end tests cover:
 - **Waiting states:** loading and empty states.
 - **Guests:** they can't label.
 - **Sign-out:** signing out in one tab signs out every tab.
+- **Cold start:** a sleeping API shows a "waking up" message until it answers.
+- **404:** unknown paths get a custom page.
+
+Run them against a deployed staging copy with `E2E_BASE_URL` and `E2E_API_URL` (see `../DEPLOY.md`).
+`node e2e/walkthrough.mjs` re-records `../docs/media/walkthrough.webm` and the README screenshots.
 
 Lighthouse (20 Nov 2026): dashboard **85** on mobile (throttled), **100** on desktop.

@@ -1,0 +1,37 @@
+# Render blueprint for the API (free web service). Secrets are "sync: false": Render asks for
+# them in its dashboard, so they never live in this repo.
+services:
+  - type: web
+    name: activelabel-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install -e ".[api]"
+    startCommand: uvicorn api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: DATABASE_URL # Supabase > Project settings > Database > connection string
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: AUTH_JWT_SECRET # Supabase > Project settings > API > JWT secret
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: CORS_ORIGINS # the Cloudflare Pages URL, e.g. https://activelabel.pages.dev
+        sync: false
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: CLIP_URL_TTL
+        value: "600"
