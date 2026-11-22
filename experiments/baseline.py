@@ -52,7 +52,7 @@ def main(argv: list[str]) -> int:
     res = run(argv)
     RESULTS.mkdir(exist_ok=True)
     out = RESULTS / f"baseline_{res['source']}.json"
-    out.write_text(json.dumps(res, indent=2))
+    out.write_text(json.dumps(res, indent=2), newline="\n")
     f, m = res["full_data"], res["majority"]
     print(f"source:     {res['source']}  train {res['n_train']} / test {res['n_test']}")
     print(f"full data:  macro-F1 {f['macro_f1']:.3f}  accuracy {f['accuracy']:.3f}")

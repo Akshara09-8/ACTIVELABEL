@@ -95,8 +95,9 @@ def main(argv: list[str] | None = None) -> int:
 
     RESULTS.mkdir(exist_ok=True)
     FIGURES.mkdir(parents=True, exist_ok=True)
-    curves.to_csv(RESULTS / f"al_{name}.csv", index=False)
-    summary.to_csv(RESULTS / f"al_{name}_summary.csv", index=False)
+    # LF line endings on every OS, so rerunning leaves git clean
+    curves.to_csv(RESULTS / f"al_{name}.csv", index=False, lineterminator="\n")
+    summary.to_csv(RESULTS / f"al_{name}_summary.csv", index=False, lineterminator="\n")
 
     from experiments.plot import plot_curves  # matplotlib only needed here
 

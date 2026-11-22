@@ -158,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         if new != old:
             stale.append(doc.relative_to(ROOT).as_posix())
             if not args.check:
-                doc.write_text(new, encoding="utf-8")
+                doc.write_text(new, encoding="utf-8", newline="\n")
     if args.check and stale:
         print(f"out of date with results/: {stale} (run python -m experiments.make_tables)")
         return 1
