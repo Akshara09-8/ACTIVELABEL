@@ -26,7 +26,7 @@ api = [
   "pyjwt[crypto]>=2.8",
   "boto3>=1.34",
 ]
-dev = ["h5py>=3.10", "fastapi>=0.115", "uvicorn>=0.30", "sqlalchemy>=2.0", "alembic>=1.13", "httpx>=0.27", "pyjwt[crypto]>=2.8", "boto3>=1.34", "detect-secrets>=1.5", "codespell>=2.3", "pytest>=8", "pytest-cov>=5", "ruff>=0.6", "pre-commit>=3.7"]
+dev = ["h5py>=3.10", "fastapi>=0.115", "uvicorn>=0.30", "sqlalchemy>=2.0", "alembic>=1.13", "psycopg[binary]>=3.2", "httpx>=0.27", "pyjwt[crypto]>=2.8", "boto3>=1.34", "detect-secrets>=1.5", "codespell>=2.3", "pytest>=8", "pytest-cov>=5", "ruff>=0.6", "pre-commit>=3.7"]
 
 [tool.setuptools.packages.find]
 include = ["al_core*", "api*"]
