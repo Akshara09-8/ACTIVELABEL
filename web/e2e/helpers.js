@@ -7,7 +7,8 @@ export async function signIn(page, email) {
   await page.goto("/login");
   await page.getByLabel("Email").fill(email);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).not.toHaveURL(/\/login$/);
+  // the first sign-in of a run reaches a freshly started API, which can take a while to answer
+  await expect(page).not.toHaveURL(/\/login$/, { timeout: 30_000 });
 }
 
 export async function apiGet(page, path) {

@@ -58,8 +58,11 @@ export default function Labelling() {
       setFlagged(false);
       setMedia(null);
       if (next) {
-        const m = await api(token, `/projects/${pid}/clips/${next.clip_id}/media`);
-        if (current()) setMedia(m);
+        // Not awaited: the clip is ready to label as soon as it is shown, so keys pressed while
+        // its preview link is still loading are not dropped.
+        api(token, `/projects/${pid}/clips/${next.clip_id}/media`)
+          .then((m) => current() && setMedia(m))
+          .catch(() => current() && setMedia({ url: null, reason: "preview unavailable" }));
       }
     } catch (e) {
       if (!current()) return;

@@ -195,6 +195,9 @@ def create_app(
     )
 
     def db() -> Iterator[Session]:
+        # Endpoints that change data commit before they return: FastAPI runs the code after
+        # `yield` once the response is already on its way, so a commit here alone could let the
+        # client's next request read the database before the change is saved.
         with Sessions() as s:
             try:
                 yield s
@@ -284,6 +287,7 @@ def create_app(
         if user is None:
             raise HTTPException(404, f"user {user_id} not found")
         service.set_role(s, user, body.role)
+        s.commit()
         return UserOut(id=user.id, email=user.email, role=user.role)
 
     # --- projects ------------------------------------------------------------------------------
@@ -324,6 +328,7 @@ def create_app(
             )
         except FileNotFoundError as e:
             raise HTTPException(422, f"features file not found: {e}") from e
+        s.commit()
         return project_out(s, p)
 
     @app.get("/projects")
@@ -337,6 +342,7 @@ def create_app(
     @app.post("/projects/{project_id}/members", status_code=201)
     def add_member(project_id: int, body: MemberIn, s: DB, _: Admin) -> UserOut:
         u = service.add_member(s, project_id, body.email, body.role)
+        s.commit()
         return UserOut(id=u.id, email=u.email, role=u.role)
 
     # --- the loop ------------------------------------------------------------------------------
@@ -367,6 +373,7 @@ def create_app(
         service.get_project(s, project_id, user)
         lab = service.add_label(s, project_id, body.clip_id, user, body.value, body.flagged)
         nxt = service.finish_batch_if_done(s, project_id)
+        s.commit()  # before responding: the page's very next read must see this label
         return LabelOut(
             id=lab.id,
             clip_id=lab.clip_id,
@@ -380,7 +387,9 @@ def create_app(
     def skip_clip(project_id: int, item_id: int, s: DB, user: Annotator) -> dict:
         service.get_project(s, project_id, user)
         service.skip(s, project_id, item_id, user)
-        return {"skipped": item_id, "next_round": service.finish_batch_if_done(s, project_id)}
+        nxt = service.finish_batch_if_done(s, project_id)
+        s.commit()
+        return {"skipped": item_id, "next_round": nxt}
 
     @app.get("/projects/{project_id}/stats")
     def get_stats(project_id: int, s: DB, user: Me) -> StatsOut:
@@ -390,6 +399,7 @@ def create_app(
     @app.patch("/projects/{project_id}")
     def patch_project(project_id: int, body: ProjectPatch, s: DB, _: Admin) -> ProjectOut:
         p = service.update_project(s, project_id, **body.model_dump(exclude_none=True))
+        s.commit()
         return project_out(s, p)
 
     @app.get("/projects/{project_id}/labels.csv")
@@ -414,6 +424,7 @@ def create_app(
         queued = s.scalar(
             select(func.count()).select_from(QueueItem).where(QueueItem.round_id == rnd.id)
         )
+        s.commit()
         return RoundOut(
             round=rnd.number,
             n_labelled=rnd.n_labelled,

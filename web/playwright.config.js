@@ -18,7 +18,8 @@ export default defineConfig({
   use: { baseURL: WEB, trace: "retain-on-failure", ...devices["Desktop Chrome"] },
   webServer: DEPLOYED ? undefined : [
     {
-      command: `${py} -m api.seed_demo --fresh && ${py} -m uvicorn api.main:app --host 127.0.0.1 --port 8020`,
+      // one process (seed, then serve) so the runner can stop it cleanly on Windows too
+      command: `${py} -m api.serve_demo --host 127.0.0.1 --port 8020`,
       cwd: "..",
       url: `${API}/health`,
       reuseExistingServer: false,
@@ -28,6 +29,7 @@ export default defineConfig({
         AUTH_DEV_LOGIN: "1",
         ADMIN_EMAILS: "admin@example.com",
         CORS_ORIGINS: WEB,
+        PYTHONUNBUFFERED: "1",
       },
     },
     {
