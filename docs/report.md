@@ -44,8 +44,11 @@ classes.
     in each group.
 * **Metric:** macro-F1 on the test set (accuracy flatters always guessing "positive"). Mean of 5
   seeds; differences from random are paired by seed.
-* **Pre-registration:** least confidence and k-means were fixed as the headline variants before
-  any run.
+* **Order of decisions:** least confidence and k-means were fixed as the headline variants before
+  any run, so the headline plot was not chosen after seeing results. The feature sets were
+  not fixed in advance, though: the experiment first ran on facial features only, found no
+  strategy beating random, and text features were added after that. The hybrid strategy was
+  also added afterwards. Read the text and hybrid results with that in mind.
 
 ## 4. Results
 
@@ -91,20 +94,33 @@ The other datasets: [text](figures/learning_curve_mosei_text_all.png),
 
 ## 5. Discussion
 
-* **Uncertainty needs a model worth listening to.** With facial features the full-data model
-  only reaches macro-F1 0.41, so its uncertainty is mostly noise, and no strategy beats random.
-  With text the ceiling rises to about 0.56–0.57, and every uncertainty variant beats random in
-  every seed, halving the labels needed for the same quality.
-* **Diversity helps when classes form clusters.** On synthetic data, core-set is the clear
-  winner. On MOSEI the classes overlap heavily, and covering the feature space spends labels on
-  easy, typical clips.
-* **The hybrid matched plain uncertainty on MOSEI but did not beat it.** With batches of 50 out
-  of more than 18,000 clips, the most uncertain clips are already varied, so spreading them out
-  adds little. On the synthetic clusters it beat plain uncertainty (in 4 of 5 seeds against
-  random), though core-set did better still.
-* **Accuracy and macro-F1 can disagree.** Uncertainty sampling raises accuracy more than
-  macro-F1, because it finds more of the common positive clips. Macro-F1 weighs each class
-  equally, which is the fairer measure here.
+Each point below separates what was measured from the explanation offered for it. The
+explanations are hypotheses: none was tested by a separate experiment.
+
+* **Uncertainty only helped when the model was good enough.**
+  * *Measured:* with facial features the full-data model reaches macro-F1 0.41 and no strategy
+    beats random. With text the ceiling is about 0.56–0.57. There every uncertainty variant
+    beats random in all 5 seeds at the 5% budget. Least confidence at 5% matches what random
+    reaches at 10%.
+  * *Likely reason:* a weak model's uncertainty is mostly noise, so it does not point at useful
+    clips.
+* **Diversity helped only on the synthetic data.**
+  * *Measured:* core-set is the clear winner on the synthetic clusters, and both diversity
+    variants are slightly worse than random on MOSEI.
+  * *Possible reason:* MOSEI's classes overlap heavily, so covering the feature space may spend
+    labels on clips that are easy to classify anyway.
+* **The hybrid matched plain uncertainty on MOSEI but did not beat it.**
+  * *Measured:* on facial + text it reached 0.503 against 0.504 for least confidence at 5%. On
+    the synthetic clusters its mean (0.533) was above least confidence (0.508) but below
+    core-set (0.573).
+  * *Possible reason:* in batches of 50 from more than 18,000 clips, the most uncertain clips
+    may already be varied enough.
+* **Accuracy and macro-F1 can disagree.**
+  * *Measured:* on facial + text at 5%, least confidence raises accuracy by 0.052 over random
+    but macro-F1 by only 0.033. Its recall on positive clips rises from 0.570 to 0.681, while
+    its recall on neutral clips falls from 0.319 to 0.278 (`results/al_mosei_facial_text.csv`).
+  * *What it means:* the uncertain clips it picks help the common positive class more than the
+    rarer neutral one. Macro-F1 weighs each class equally, which is the fairer measure here.
 
 ## 6. Limits
 
@@ -117,7 +133,9 @@ The other datasets: [text](figures/learning_curve_mosei_text_all.png),
 
 ## 7. The app
 
-The same `al_core` code powers a labelling app (FastAPI and React, on free hosting tiers).
+The same `al_core` code powers a labelling app (FastAPI and React), built to run on free
+hosting tiers; it has been run and tested locally, not yet deployed. The demo has no clip
+videos, only MOSEI's features, so annotators currently see a placeholder instead of a clip.
 Annotators label one clip at a time with keys 1–3. Finishing a batch retrains the model and
 queues the most uncertain clips next. A dashboard shows the learning curve live. It has sign-in,
 roles, project privacy (including Postgres row-level security), expiring clip links, and
@@ -126,6 +144,10 @@ accessibility and phone-layout tests. See the [README](../README.md) and
 
 ## Reproduce
 
-`python -m experiments.reproduce --download` regenerates every number and figure here from
-scratch. All numbers come from `results/*.csv` through `experiments/make_tables.py`, and a test
-fails if this report or the README disagrees with those files.
+`python -m experiments.reproduce --download` is meant to regenerate every number and figure here
+from scratch. Its synthetic part has been checked in a fresh clone (identical results, git left
+unchanged). The full MOSEI path, including the downloads, has not yet been run end to end in one
+go: the MOSEI results here come from the same scripts run step by step. The tables come from
+`results/*.csv` through `experiments/make_tables.py`, and a test fails if this report or the
+README disagrees with those files. The numbers quoted in the discussion above were read from
+the same CSVs by hand.

@@ -11,6 +11,17 @@ jobs:
     strategy:
       matrix:
         python-version: ["3.11", "3.14"]
+    # A throwaway Postgres 17 (Supabase's version) so the row-level security tests run too.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres # pragma: allowlist secret
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres # pragma: allowlist secret
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,7 +31,10 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .
-      - run: pytest --cov=al_core --cov-report=term-missing
+      # -rs lists skipped tests, so a silently skipped Postgres test shows in the log
+      - run: pytest -rs --cov=al_core --cov-report=term-missing
+      - name: Postgres tests must have run, not been skipped
+        run: pytest -q -k postgres -rs 2>&1 | tee pg.txt && ! grep -q "skipped" pg.txt
 
   web:
     runs-on: ubuntu-latest

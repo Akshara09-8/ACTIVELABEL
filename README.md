@@ -35,8 +35,9 @@ enough, its doubts point at the clips worth labelling. On clean synthetic cluste
 Macro-F1 at 5% of the pool, mean of 5 seeds. In brackets: the mean difference from random (paired by seed) and the number of seeds where the strategy beat random. **Bold**: better than random in every seed. Source: `results/al_*.csv`, `results/baseline_*.json`.
 <!-- /results:table -->
 
-The headline variants (least confidence, k-means) were chosen before any run; the others are
-reported so nothing is picked after the fact. The full method, every plot and the limits are in
+The headline variants (least confidence, k-means) were chosen before any run, and every other
+variant is reported too. The feature sets were not fixed in advance: text features were added
+after the facial-only run showed no strategy beating random, and the hybrid came later too. The full method, every plot and the limits are in
 the [report](docs/report.md).
 
 ## The app
@@ -53,7 +54,9 @@ the API and by row-level security in Postgres.
 | ![Sign-in page](docs/screenshots/login.png) | ![Settings page](docs/screenshots/settings.png) |
 
 A [two-minute walkthrough video](docs/media/walkthrough.webm) shows the whole flow. (Demo data
-is synthetic; its earlier rounds were labelled by a simulated expert.)
+is synthetic; its earlier rounds were labelled by a simulated expert. There are no clip videos
+yet, so annotators see a placeholder where the clip would play.) The app runs locally and is
+ready to deploy for free ([DEPLOY.md](DEPLOY.md)); it is not live yet.
 
 ![Architecture](docs/figures/architecture.svg)
 
@@ -65,8 +68,10 @@ python -m experiments.reproduce --download
 
 That downloads the public CMU-MOSEI features (about 3.2 GB, no access form), exports one row per
 clip, runs every baseline and sweep (7 strategies × 5 seeds × budgets of 1–10%), redraws the
-plots and rewrites the tables above from `results/*.csv`. It takes about 45 minutes on a laptop.
-Without `--download` it runs the synthetic experiment only (about a minute).
+plots and rewrites the tables above from `results/*.csv`. That full path is estimated at about
+45 minutes on a laptop but has not been timed end to end yet; the MOSEI results here came from
+the same scripts run step by step. Without `--download` it runs the synthetic experiment only
+(about a minute), which has been checked in a fresh clone.
 
 ## Run it locally
 
