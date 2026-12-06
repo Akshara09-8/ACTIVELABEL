@@ -279,7 +279,7 @@ def test_postgres_full_loop_with_rls_switched_on():
         c.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
     engine.dispose()
     app = make_app(PG)
-    pid, truth = seed_project(PG, n=300, batch_size=5)
+    pid, truth = seed_project(PG, n=600, batch_size=5)  # budget ~22, room for a round
     with TestClient(app) as client:
         assert client.post(f"/projects/{pid}/rounds", headers=A).status_code == 201
         items = client.get(f"/projects/{pid}/queue", params={"n": 5}, headers=B).json()
