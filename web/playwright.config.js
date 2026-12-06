@@ -2,11 +2,11 @@
 // Local (default): a fresh seeded API on :8020 and the web app on :5190.
 // Deployed: set E2E_BASE_URL and E2E_API_URL; no servers are started (see DEPLOY.md).
 import { defineConfig, devices } from "@playwright/test";
+import { py } from "./e2e/python.js";
 
 const DEPLOYED = Boolean(process.env.E2E_BASE_URL);
 const API = process.env.E2E_API_URL || "http://127.0.0.1:8020";
 const WEB = process.env.E2E_BASE_URL || "http://127.0.0.1:5190";
-const py = process.platform === "win32" ? ".venv\\Scripts\\python.exe" : ".venv/bin/python";
 
 export default defineConfig({
   testDir: "e2e",

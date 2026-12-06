@@ -5,13 +5,13 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
+import { py } from "./python.js";
 import lighthouse from "lighthouse";
 import desktopConfig from "lighthouse/core/config/desktop-config.js";
 
 const API = "http://127.0.0.1:8021";
 const WEB = "http://127.0.0.1:5191";
 const PORT = 9333;
-const py = process.platform === "win32" ? ".venv\\Scripts\\python.exe" : ".venv/bin/python";
 const env = {
   ...process.env,
   DATABASE_URL: "sqlite:///data/lighthouse.db",

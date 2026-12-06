@@ -6,10 +6,10 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
+import { py } from "./python.js";
 
 const API = "http://127.0.0.1:8022";
 const WEB = "http://127.0.0.1:5192";
-const py = process.platform === "win32" ? ".venv\\Scripts\\python.exe" : ".venv/bin/python";
 const env = {
   ...process.env,
   DATABASE_URL: "sqlite:///data/walkthrough.db",
