@@ -291,9 +291,12 @@ def test_postgres_full_loop_with_rls_switched_on():
                 headers=B,
             )
             assert r.status_code == 201, r.text
-        r2 = client.post(f"/projects/{pid}/rounds", headers=A).json()
-        assert r2["round"] == 2
-        assert len(client.get(f"/projects/{pid}/metrics", headers=B).json()) == 2
+        # the annotator's last label finishes the batch and retrains under row-level security
+        assert r.json()["next_round"] == 2
+        r3 = client.post(f"/projects/{pid}/rounds", headers=A).json()  # admin can still force one
+        assert r3["round"] == 3
+        assert len(client.get(f"/projects/{pid}/metrics", headers=B).json()) == 3
+        assert client.get("/health/db").json()["database"] == "ok"
         # an outsider sees nothing, and the database agrees
         assert client.get("/projects", headers=OUTSIDER).json() == []
         assert client.get(f"/projects/{pid}/metrics", headers=OUTSIDER).status_code == 404
