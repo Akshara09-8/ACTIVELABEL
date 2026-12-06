@@ -31,3 +31,6 @@ dist/
 web/test-results/
 web/playwright-report/
 results/*.log
+
+# machine-specific dev server config
+.claude/launch.json
