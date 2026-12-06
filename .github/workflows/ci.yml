@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+# An explicit bash shell runs with "-eo pipefail", so `pytest ... | tee log` still fails the step
+# when a test fails (without it, the exit code of tee would win).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   python:
     runs-on: ubuntu-latest

@@ -34,3 +34,4 @@ results/*.log
 
 # machine-specific dev server config
 .claude/launch.json
+web/*.log
