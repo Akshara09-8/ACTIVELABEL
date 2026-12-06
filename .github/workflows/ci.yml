@@ -9,6 +9,7 @@ jobs:
   python:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false # let both Python versions report
       matrix:
         python-version: ["3.11", "3.14"]
     # A throwaway Postgres 17 (Supabase's version) so the row-level security tests run too.
@@ -32,9 +33,12 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       # -rs lists skipped tests, so a silently skipped Postgres test shows in the log
-      - run: pytest -rs --cov=al_core --cov-report=term-missing
+      - run: pytest -rs --tb=short --cov=al_core --cov-report=term-missing 2>&1 | tee test-output.txt
       - name: Postgres tests must have run, not been skipped
-        run: pytest -q -k postgres -rs 2>&1 | tee pg.txt && ! grep -q "skipped" pg.txt
+        run: pytest -q -k postgres -rs 2>&1 | tee -a test-output.txt && ! grep -q "skipped" <(pytest -q -k postgres -rs 2>&1)
+      - name: Show the failure as an annotation (readable without signing in)
+        if: failure()
+        run: python .github/annotate.py test-output.txt
 
   web:
     runs-on: ubuntu-latest
@@ -56,5 +60,8 @@ jobs:
         working-directory: web
       - run: npx playwright install --with-deps chromium
         working-directory: web
-      - run: npm run test:e2e
+      - run: npm run test:e2e 2>&1 | grep -v '^\[WebServer\]' | tee test-output.txt
         working-directory: web
+      - name: Show the failure as an annotation (readable without signing in)
+        if: failure()
+        run: python .github/annotate.py web/test-output.txt
