@@ -144,10 +144,10 @@ accessibility and phone-layout tests. See the [README](../README.md) and
 
 ## Reproduce
 
-`python -m experiments.reproduce --download` is meant to regenerate every number and figure here
-from scratch. Its synthetic part has been checked in a fresh clone (identical results, git left
-unchanged). The full MOSEI path, including the downloads, has not yet been run end to end in one
-go: the MOSEI results here come from the same scripts run step by step. The tables come from
+`python -m experiments.reproduce --download` regenerates every number and figure here from the
+raw MOSEI files. It was run end to end on 7 Dec 2026 (export, baselines and all sweeps) and
+reproduced every committed result exactly, with zero numeric difference. Its synthetic part was
+also checked in a fresh clone (identical results, git left unchanged). The tables come from
 `results/*.csv` through `experiments/make_tables.py`, and a test fails if this report or the
 README disagrees with those files. The numbers quoted in the discussion above were read from
 the same CSVs by hand.

@@ -60,4 +60,4 @@ The 10 end-to-end tests cover:
 Run them against a deployed staging copy with `E2E_BASE_URL` and `E2E_API_URL` (see `../DEPLOY.md`).
 `node e2e/walkthrough.mjs` re-records `../docs/media/walkthrough.webm` and the README screenshots.
 
-Lighthouse (20 Nov 2026): dashboard **85** on mobile (throttled), **100** on desktop.
+Lighthouse (7 Dec 2026): dashboard **83** on mobile (throttled), **100** on desktop.

@@ -68,10 +68,11 @@ python -m experiments.reproduce --download
 
 That downloads the public CMU-MOSEI features (about 3.2 GB, no access form), exports one row per
 clip, runs every baseline and sweep (7 strategies × 5 seeds × budgets of 1–10%), redraws the
-plots and rewrites the tables above from `results/*.csv`. That full path is estimated at about
-45 minutes on a laptop but has not been timed end to end yet; the MOSEI results here came from
-the same scripts run step by step. Without `--download` it runs the synthetic experiment only
-(about a minute), which has been checked in a fresh clone.
+plots and rewrites the tables above from `results/*.csv`. On 7 Dec 2026 the whole path ran end to
+end from the raw MOSEI files and reproduced every committed result exactly (all 8 result CSVs and
+4 baselines, zero difference). It took about 4.5 hours on a busy laptop; expect 45–90 minutes on
+an idle one. Without `--download` the MOSEI part is skipped, which leaves the synthetic
+experiment only (about a minute, also checked in a fresh clone).
 
 ## Run it locally
 
@@ -106,7 +107,7 @@ Cloudflare R2), follow [DEPLOY.md](DEPLOY.md).
 * **Browser:** 10 Playwright tests: sign in → label 5 clips → new dashboard point; keyboard
   labelling; the chart matching the API; WCAG 2 AA on every page; a 375 px phone layout; loading
   and empty states; sign-out across tabs; the "waking up" message; the 404 page.
-* **Performance:** Lighthouse on the dashboard scores 85 on mobile and 100 on desktop.
+* **Performance:** Lighthouse on the dashboard scores 83 on mobile and 100 on desktop (7 Dec 2026).
 
 ## Data and licence
 
